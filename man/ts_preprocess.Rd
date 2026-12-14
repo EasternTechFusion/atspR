@@ -16,11 +16,12 @@ ts_preprocess(
   target_col = NULL,
   k_folds = 5L,
   model_fn = NULL,
-  model_type = c("lm", "gam", "rf", "dt"),
+  model_type = c("lm", "rf", "dt"),
   rf_ntree = 500L,
   dt_cp = 0.01,
   lags = 1L,
-  verbose = TRUE
+  verbose = TRUE,
+  plot = TRUE
 )
 }
 \arguments{
@@ -41,6 +42,12 @@ Default \code{0.8}.}
 
 \item{impute_method}{\code{"linear"} (default) or \code{"knn"}.}
 
+\item{impute_tail_n}{Integer (default \code{10}). Only used when
+\code{impute_method = "linear"}. The last \code{impute_tail_n} rows of the (already
+imputed) training set are placed in front of the test set before it is
+forward-filled, so NA values at the start of the test set are filled from
+the end of the training set rather than left empty. Ignored for \code{"knn"}.}
+
 \item{scale_method}{\code{"auto"} (default) auto-selects based on outlier detection,
 or one of \code{"minmax"}, \code{"zscore"}, \code{"robust"}.}
 
@@ -52,10 +59,9 @@ If \code{NULL} (default), CV is skipped.}
 \item{model_fn}{Optional custom model function for CV.}
 
 \item{model_type}{Character. Which built-in default CV model to use when
-\code{model_fn} is \code{NULL}: \code{"lm"} (default, plain linear regression), \code{"gam"}
-(smooth/non-linear fit -- recommended if the series is expected to be
-non-linear, e.g. water level or VPD), \code{"rf"} (Random Forest), or \code{"dt"}
-(Decision Tree). Passed straight through to \code{\link[=cross_validate]{cross_validate()}}.}
+\code{model_fn} is \code{NULL}: \code{"lm"} (default, plain linear regression), \code{"rf"}
+(Random Forest), or \code{"dt"} (Decision Tree). Passed straight through to
+\code{\link[=cross_validate]{cross_validate()}}.}
 
 \item{rf_ntree}{Integer. Number of trees when \code{model_type = "rf"}
 (default 500).}
@@ -71,6 +77,11 @@ through to \code{\link[=cross_validate]{cross_validate()}}; see its docs for det
 to disable and fall back to \code{.time_index} only.}
 
 \item{verbose}{Logical (default \code{TRUE}).}
+
+\item{plot}{Logical (default \code{TRUE}). If \code{TRUE} the diagnostic plots
+(boxplots and scatter plots) are printed to the active graphics device.
+Set \code{FALSE} for batch / non-interactive use: nothing is drawn, but the
+plot objects are still built and returned in \code{result$plots}.}
 }
 \value{
 An invisible list with elements:

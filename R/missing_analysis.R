@@ -5,20 +5,28 @@
 
 #' Analyse Missing Values in a Time-Series Dataset
 #'
-#' Computes a per-variable missing-value summary table and draws boxplots
+#' Computes a per-variable missing-value summary table and builds boxplots
 #' for every numeric column. Results are returned invisibly as a list so
 #' they can be passed directly into `handle_missing()`.
 #'
+#' The overall missing rate (`overall_pct`) is computed over the **value
+#' columns only**: datetime columns (`Date`/`POSIXct`) are excluded from both
+#' the numerator and the denominator.
+#'
 #' @param data A `data.frame` or tibble.
-#' @param plot Logical. If `TRUE` (default) boxplots are drawn.
+#' @param plot Logical. If `TRUE` (default) the boxplots are printed to the
+#'   active graphics device. The plot objects are built and returned in
+#'   `$plot` either way, so `plot = FALSE` only suppresses drawing.
 #' @param verbose Logical. If `TRUE` (default) the summary table is printed.
 #'
 #' @return An invisible list with elements:
 #' \describe{
 #'   \item{`summary`}{A `data.frame` with columns `variable`, `n_missing`,
 #'     `pct_missing`, and `pct_missing_num`.}
-#'   \item{`overall_pct`}{Overall fraction of missing cells (numeric 0-1).}
-#'   \item{`plot`}{A `ggplot` object (boxplots), or `NULL`.}
+#'   \item{`overall_pct`}{Overall fraction of missing cells in the value
+#'     columns, i.e. excluding datetime columns (numeric 0-1).}
+#'   \item{`plot`}{A list of `ggplot` objects (boxplots, one per page), or
+#'     `NULL` when there are no numeric columns.}
 #'   \item{`data`}{The original `data` passed in (unchanged).}
 #' }
 #'
@@ -32,8 +40,9 @@ missing_analysis <- function(data, plot = TRUE, verbose = TRUE) {
 
   .check_df(data)
 
-  n_rows  <- nrow(data)
-  n_cells <- n_rows * ncol(data)
+  n_rows   <- nrow(data)
+  val_cols <- setdiff(names(data), .time_cols(data))
+  n_cells  <- n_rows * length(val_cols)
 
   # -- Per-variable summary --------------------------------------------------
   miss_tbl <- data.frame(
@@ -45,11 +54,12 @@ missing_analysis <- function(data, plot = TRUE, verbose = TRUE) {
   miss_tbl$pct_missing     <- .pct(miss_tbl$pct_missing_num)
   miss_tbl <- miss_tbl[order(-miss_tbl$n_missing), ]
 
-  overall_pct <- sum(miss_tbl$n_missing) / n_cells
+  overall_pct <- .missing_rate(data)
+  n_miss_val  <- sum(miss_tbl$n_missing[miss_tbl$variable %in% val_cols])
 
   # -- Console output --------------------------------------------------------
   if (verbose) {
-    miss_cols   <- sum(miss_tbl$n_missing > 0)
+    miss_cols   <- sum(miss_tbl$n_missing[miss_tbl$variable %in% val_cols] > 0)
     do_impute   <- (n_rows <= 50) || (overall_pct > 0.05)
     miss_action <- if (do_impute) "IMPUTE" else "DROP"
     miss_reason <- if (n_rows <= 50) {
@@ -61,10 +71,10 @@ missing_analysis <- function(data, plot = TRUE, verbose = TRUE) {
     }
 
     .header("STEP 3/7 : Missing Value Analysis")
-    cat(sprintf("  Rows    : %d  |  Cols: %d  |  Total cells: %d\n",
-                n_rows, ncol(data), n_cells))
+    cat(sprintf("  Rows    : %d  |  Value cols: %d  |  Total cells: %d  (datetime excluded)\n",
+                n_rows, length(val_cols), n_cells))
     cat(sprintf("  Missing : %s  (%d cells)  |  %d / %d cols affected\n",
-                .pct(overall_pct), sum(miss_tbl$n_missing), miss_cols, ncol(data)))
+                .pct(overall_pct), n_miss_val, miss_cols, length(val_cols)))
     cat(sprintf("  Action  : %s  -- %s\n\n", miss_action, miss_reason))
 
     if (miss_cols > 0) {
@@ -83,7 +93,7 @@ missing_analysis <- function(data, plot = TRUE, verbose = TRUE) {
   bp_plot  <- NULL
   num_cols <- .numeric_cols(data)
 
-  if (plot && length(num_cols) > 0) {
+  if (length(num_cols) > 0) {
 
     cols_per_page <- 4L
     n_cols  <- length(num_cols)
@@ -135,7 +145,7 @@ missing_analysis <- function(data, plot = TRUE, verbose = TRUE) {
           axis.ticks.x = ggplot2::element_blank()
         )
 
-      print(p)
+      if (plot) print(p)
       bp_plot[[page]] <- p
     }
   }

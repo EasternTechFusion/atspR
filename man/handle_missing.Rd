@@ -50,7 +50,10 @@ Decision rules:
 }
 
 When imputing, linear interpolation is the default;
-KNN imputation is available as an alternative.
+KNN imputation (\code{VIM::kNN}) is available as an alternative. The same
+\code{VIM::kNN} call is used for the training set and (inside \code{\link[=ts_preprocess]{ts_preprocess()}})
+for the test set; test rows are imputed one at a time using training rows
+as the only donors, so no test information leaks into any imputed value.
 }
 \examples{
 data(airquality)

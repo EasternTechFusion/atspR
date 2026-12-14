@@ -21,10 +21,12 @@ Imports:
     stats,
     utils
 Suggests:
-    VIM (>= 6.2.2),
     knitr,
+    randomForest,
     rmarkdown,
-    testthat (>= 3.0.0)
+    rpart,
+    testthat (>= 3.0.0),
+    VIM (>= 6.2.2)
 VignetteBuilder: knitr
 URL: https://github.com/example/Automated-Time-Series-Preprocessing-in-R, https://easterntechfusion.github.io/atspR/
 BugReports: https://github.com/example/Automated-Time-Series-Preprocessing-in-R/issues

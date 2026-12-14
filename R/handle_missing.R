@@ -3,44 +3,33 @@
 # Step 2 - Impute or drop missing values
 # =============================================================================
 
-# -- Internal: KNN fit on train, predict on test (no leakage) ----------------
-# For each numeric column that has NA in `test`:
-#   1. use all train rows where that column is NOT NA as the reference pool
-#   2. compute Euclidean distance between the test row and every train row
-#      using all other numeric columns as features
-#   3. average the k nearest train values -> fill the NA cell
-#
-# Neighbours are drawn exclusively from `train` so no future test values
-# are ever used -- zero leakage.
+# -- Internal: KNN for the test set -- same method as the train set ----------
+# The train set is imputed with VIM::kNN (see .impute_knn()). The test set uses
+# the very same function and arguments (k, default numFun/metric), but with the
+# donor pool restricted to TRAIN rows:
+#   - each test row that has NA is imputed on its own: it is stacked under the
+#     (already complete) train set, VIM::kNN is run, and only the imputed cells
+#     of that one row are copied back;
+#   - because only one row at a time carries NA, every donor is a train row.
+#     No test row ever donates to another test row (no look-ahead / leakage).
 .impute_knn_train_fit <- function(test, train, k = 5L) {
-  num_cols <- names(train)[sapply(train, is.numeric)]
+  if (!requireNamespace("VIM", quietly = TRUE)) {
+    rlang::abort(
+      "Package 'VIM' is required for KNN imputation. Install it with: install.packages('VIM')"
+    )
+  }
 
-  for (col in num_cols) {
-    na_rows <- which(is.na(test[[col]]))
-    if (length(na_rows) == 0) next
+  na_rows <- which(rowSums(is.na(test)) > 0)
+  if (length(na_rows) == 0) return(test)
 
-    # feature cols = every other numeric col (not the target col)
-    feature_cols <- setdiff(num_cols, col)
-    if (length(feature_cols) == 0) next
+  for (i in na_rows) {
+    stacked <- rbind(train, test[i, , drop = FALSE])
+    imputed <- as.data.frame(VIM::kNN(stacked, k = k, imp_var = FALSE))
+    last    <- nrow(stacked)
 
-    # only train rows where the target col is known
-    train_known <- train[!is.na(train[[col]]), , drop = FALSE]
-    if (nrow(train_known) == 0) next
-
-    train_features <- as.matrix(train_known[, feature_cols, drop = FALSE])
-    train_target   <- train_known[[col]]
-
-    for (i in na_rows) {
-      test_row <- as.numeric(test[i, feature_cols])
-
-      # Euclidean distance to every train row (NA features ignored gracefully)
-      diffs <- sweep(train_features, 2, test_row, "-")
-      dists <- sqrt(rowSums(diffs^2, na.rm = TRUE))
-
-      k_actual     <- min(k, length(dists))
-      k_idx        <- order(dists)[seq_len(k_actual)]
-      test[i, col] <- mean(train_target[k_idx], na.rm = TRUE)
-    }
+    na_cols <- names(test)[vapply(test, function(x) is.na(x[i]), logical(1))]
+    for (col in na_cols)
+      test[i, col] <- imputed[last, col]
   }
   test
 }
@@ -50,12 +39,13 @@
 #   - linear : prepend tail(train, tail_n) before test, then forward-fill
 #              (na.locf) only -- na.approx excluded because it interpolates
 #              using future values within test (look-ahead leakage).
-#   - knn    : neighbours drawn from train ONLY via .impute_knn_train_fit.
-#              No test row ever influences another test row.
+#   - knn    : same VIM::kNN as the train set, donors drawn from train ONLY
+#              via .impute_knn_train_fit. No test row ever influences another
+#              test row.
 .impute_test_with_train_tail <- function(test, train, method = "linear",
                                          knn_k = 5L, tail_n = 10L) {
   if (method == "linear") {
-    tail_rows <- tail(train, tail_n)
+    tail_rows <- utils::tail(train, tail_n)
     combined  <- rbind(tail_rows, test)
 
     for (col in names(combined)) {
@@ -64,10 +54,10 @@
     }
 
     # Return only the test portion
-    tail(combined, nrow(test))
+    utils::tail(combined, nrow(test))
 
   } else {
-    # KNN: fit on full train, apply to test row-by-row -- zero leakage
+    # KNN: VIM::kNN with train rows as the only donors, test row-by-row
     .impute_knn_train_fit(test, train, k = knn_k)
   }
 }
@@ -85,7 +75,10 @@
 #' }
 #'
 #' When imputing, linear interpolation is the default;
-#' KNN imputation is available as an alternative.
+#' KNN imputation (`VIM::kNN`) is available as an alternative. The same
+#' `VIM::kNN` call is used for the training set and (inside [ts_preprocess()])
+#' for the test set; test rows are imputed one at a time using training rows
+#' as the only donors, so no test information leaks into any imputed value.
 #'
 #' @param analysis_result The list returned by [atspR::missing_analysis()].
 #'   Alternatively, pass a plain `data.frame` to `data`.
@@ -129,7 +122,7 @@ handle_missing <- function(analysis_result = NULL,
   } else if (!is.null(data)) {
     .check_df(data)
     raw_data    <- data
-    overall_pct <- sum(is.na(data)) / (nrow(data) * ncol(data))
+    overall_pct <- .missing_rate(data)
   } else {
     rlang::abort("Supply either `analysis_result` (from missing_analysis()) or `data`.")
   }

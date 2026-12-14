@@ -13,6 +13,10 @@ output:
     toc_depth: 3
     self_contained: true
     css: style.css
+vignette: >
+  %\VignetteIndexEntry{Getting Started with atspR}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
 ---
 
 ```{r setup, include=FALSE}

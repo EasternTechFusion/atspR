@@ -52,9 +52,27 @@ test_that("fill_time_gaps preserves character column types", {
 })
 
 test_that("fill_time_gaps errors on non-datetime column", {
-  df <- data.frame(datetime = c("2024-01-01", "2024-01-02"), val = c(1, 2),
+  df <- data.frame(datetime = 1:3, val = c(1, 2, 3))
+  expect_error(
+    fill_time_gaps(df, time_col = "datetime", n = 1, unit = "day", verbose = FALSE),
+    "must be Date or POSIXct"
+  )
+})
+
+test_that("fill_time_gaps auto-parses character dates", {
+  df <- data.frame(datetime = c("2024-01-01", "2024-01-03"), val = c(1, 2),
+                   stringsAsFactors = FALSE)
+  result <- fill_time_gaps(df, time_col = "datetime", n = 1, unit = "day",
+                           verbose = FALSE)
+  expect_s3_class(result$data$datetime, "Date")
+  expect_equal(result$n_gaps, 1)
+})
+
+test_that("fill_time_gaps errors on unparseable character column", {
+  df <- data.frame(datetime = c("foo", "bar"), val = c(1, 2),
                    stringsAsFactors = FALSE)
   expect_error(
-    fill_time_gaps(df, time_col = "datetime", n = 1, unit = "day", verbose = FALSE)
+    fill_time_gaps(df, time_col = "datetime", n = 1, unit = "day", verbose = FALSE),
+    "could not be parsed"
   )
 })

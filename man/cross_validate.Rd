@@ -9,7 +9,7 @@ cross_validate(
   train = NULL,
   target_col,
   model_fn = NULL,
-  model_type = c("lm", "gam", "rf", "dt"),
+  model_type = c("lm", "rf", "dt"),
   rf_ntree = 500L,
   dt_cp = 0.01,
   lags = 1L,
@@ -20,8 +20,13 @@ cross_validate(
 )
 }
 \arguments{
-\item{scale_result}{The list returned by \code{\link[=scale_data]{scale_data()}}; provides
-\code{train_scaled}.  Alternatively, supply a plain \code{data.frame} to \code{train}.}
+\item{scale_result}{The list returned by \code{\link[=scale_data]{scale_data()}}. Its \strong{unscaled}
+\code{train} element is what gets split into folds, and its \code{method} and
+\code{cols} tell the function how to re-fit the scaler on each fold's training
+part only (the already-scaled \code{train_scaled} is deliberately \emph{not} used,
+otherwise the data would be scaled twice and every fold's scaling
+parameters would already contain information from later folds).
+Alternatively, supply a plain \code{data.frame} to \code{train}.}
 
 \item{train}{A \code{data.frame}.  Used only when \code{scale_result} is \code{NULL}.}
 
@@ -39,22 +44,16 @@ When \code{NULL} (the default), a built-in model is used instead, chosen via
 \item{\code{"lm"}}{(default) Plain linear regression via \code{stats::lm()}:
 numeric predictors enter additively (no smoothing), non-numeric
 predictors are coerced to \code{factor()}. A simple, fast baseline.}
-\item{\code{"gam"}}{\code{mgcv::gam()}. Every numeric predictor is fit
-with a smooth term \code{s(x, k = ...)} (basis dimension auto-capped to
-the number of unique values in the training fold) and every
-non-numeric predictor is coerced to \code{factor()}. This captures
-non-linear trend/seasonality (e.g. water level, VPD) far better than
-a plain linear fit.}
 \item{\code{"rf"}}{Random Forest via \code{randomForest::randomForest()}.
 \code{ntree} is controlled by \code{rf_ntree} (default 500).}
 \item{\code{"dt"}}{Decision Tree via \code{rpart::rpart()}. Tree complexity is
 controlled by \code{dt_cp} (default 0.01).}
 }
-All four built-ins share the same predictor handling: date/POSIXct/
+All three built-ins share the same predictor handling: date/POSIXct/
 difftime columns are coerced to numeric, and a \code{.time_index} fallback
-predictor is used if \code{target_col} is the only column present. Set
-\code{model_type = "gam"} if the series is expected to be non-linear (e.g.
-water level, VPD) -- the plain \code{"lm"} default may under-fit those cases.}
+predictor is used if \code{target_col} is the only column present. The plain
+\code{"lm"} default may under-fit a clearly non-linear series; in that case
+try \code{"rf"} or \code{"dt"}, or supply your own \code{model_fn}.}
 
 \item{rf_ntree}{Integer. Number of trees for \code{model_type = "rf"}
 (default 500). Ignored otherwise.}

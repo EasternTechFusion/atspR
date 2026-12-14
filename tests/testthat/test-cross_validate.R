@@ -6,7 +6,7 @@ test_that("cross_validate returns correct structure", {
   cv    <- cross_validate(sc, target_col = "Ozone", k = 3L, verbose = FALSE)
 
   expect_named(cv, c("fold_results", "summary", "k", "k_evaluated",
-                     "min_train_size", "target_col"))
+                     "min_train_size", "target_col", "model_type"))
   expect_equal(cv$k, 3L)
   expect_equal(cv$target_col, "Ozone")
   expect_true(is.data.frame(cv$fold_results))

@@ -9,7 +9,9 @@ missing_analysis(data, plot = TRUE, verbose = TRUE)
 \arguments{
 \item{data}{A \code{data.frame} or tibble.}
 
-\item{plot}{Logical. If \code{TRUE} (default) boxplots are drawn.}
+\item{plot}{Logical. If \code{TRUE} (default) the boxplots are printed to the
+active graphics device. The plot objects are built and returned in
+\verb{$plot} either way, so \code{plot = FALSE} only suppresses drawing.}
 
 \item{verbose}{Logical. If \code{TRUE} (default) the summary table is printed.}
 }
@@ -18,15 +20,22 @@ An invisible list with elements:
 \describe{
 \item{\code{summary}}{A \code{data.frame} with columns \code{variable}, \code{n_missing},
 \code{pct_missing}, and \code{pct_missing_num}.}
-\item{\code{overall_pct}}{Overall fraction of missing cells (numeric 0-1).}
-\item{\code{plot}}{A \code{ggplot} object (boxplots), or \code{NULL}.}
+\item{\code{overall_pct}}{Overall fraction of missing cells in the value
+columns, i.e. excluding datetime columns (numeric 0-1).}
+\item{\code{plot}}{A list of \code{ggplot} objects (boxplots, one per page), or
+\code{NULL} when there are no numeric columns.}
 \item{\code{data}}{The original \code{data} passed in (unchanged).}
 }
 }
 \description{
-Computes a per-variable missing-value summary table and draws boxplots
+Computes a per-variable missing-value summary table and builds boxplots
 for every numeric column. Results are returned invisibly as a list so
 they can be passed directly into \code{handle_missing()}.
+}
+\details{
+The overall missing rate (\code{overall_pct}) is computed over the \strong{value
+columns only}: datetime columns (\code{Date}/\code{POSIXct}) are excluded from both
+the numerator and the denominator.
 }
 \examples{
 data(airquality)

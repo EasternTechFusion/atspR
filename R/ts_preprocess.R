@@ -29,6 +29,11 @@
 #'   Default `0.8`.
 #' @param train_ratio Numeric in (0, 1). Default `0.8`.
 #' @param impute_method `"linear"` (default) or `"knn"`.
+#' @param impute_tail_n Integer (default `10`). Only used when
+#'   `impute_method = "linear"`. The last `impute_tail_n` rows of the (already
+#'   imputed) training set are placed in front of the test set before it is
+#'   forward-filled, so NA values at the start of the test set are filled from
+#'   the end of the training set rather than left empty. Ignored for `"knn"`.
 #' @param scale_method `"auto"` (default) auto-selects based on outlier detection,
 #'   or one of `"minmax"`, `"zscore"`, `"robust"`.
 #' @param target_col Character. Response column for cross-validation.
@@ -36,10 +41,9 @@
 #' @param k_folds Integer. Number of CV folds. Default `5`.
 #' @param model_fn Optional custom model function for CV.
 #' @param model_type Character. Which built-in default CV model to use when
-#'   `model_fn` is `NULL`: `"lm"` (default, plain linear regression), `"gam"`
-#'   (smooth/non-linear fit -- recommended if the series is expected to be
-#'   non-linear, e.g. water level or VPD), `"rf"` (Random Forest), or `"dt"`
-#'   (Decision Tree). Passed straight through to [cross_validate()].
+#'   `model_fn` is `NULL`: `"lm"` (default, plain linear regression), `"rf"`
+#'   (Random Forest), or `"dt"` (Decision Tree). Passed straight through to
+#'   [cross_validate()].
 #' @param rf_ntree Integer. Number of trees when `model_type = "rf"`
 #'   (default 500).
 #' @param dt_cp Numeric. Complexity parameter when `model_type = "dt"`
@@ -51,6 +55,10 @@
 #'   through to [cross_validate()]; see its docs for details. Set to `NULL`
 #'   to disable and fall back to `.time_index` only.
 #' @param verbose Logical (default `TRUE`).
+#' @param plot Logical (default `TRUE`). If `TRUE` the diagnostic plots
+#'   (boxplots and scatter plots) are printed to the active graphics device.
+#'   Set `FALSE` for batch / non-interactive use: nothing is drawn, but the
+#'   plot objects are still built and returned in `result$plots`.
 #'
 #' @return An invisible list with elements:
 #' \describe{
@@ -102,11 +110,12 @@ ts_preprocess <- function(data,
                           target_col    = NULL,
                           k_folds       = 5L,
                           model_fn      = NULL,
-                          model_type    = c("lm", "gam", "rf", "dt"),
+                          model_type    = c("lm", "rf", "dt"),
                           rf_ntree      = 500L,
                           dt_cp         = 0.01,
                           lags          = 1L,
-                          verbose       = TRUE) {
+                          verbose       = TRUE,
+                          plot          = TRUE) {
 
   .check_df(data)
 
@@ -139,12 +148,14 @@ ts_preprocess <- function(data,
   sp_raw <- split_data(data, train_ratio = train_ratio, verbose = FALSE)
 
   # Step 4: Missing analysis on TRAIN only
-  ana <- missing_analysis(sp_raw$train, plot = TRUE, verbose = FALSE)
+  ana <- missing_analysis(sp_raw$train, plot = plot, verbose = FALSE)
 
   # Step 5: Impute / drop TRAIN only
   clean_train <- handle_missing(ana, method = impute_method, verbose = FALSE)
 
-  # Step 6: Impute TEST using train tail (forward-fill only -- no leakage)
+  # Step 6: Impute TEST without leakage:
+  #         linear -> forward-fill anchored on the train tail
+  #         knn    -> VIM::kNN (same as train) with train rows as only donors
   #         Drop rows when action was "drop" (mirror train decision on test)
   if (clean_train$action == "drop") {
     test_clean <- sp_raw$test[stats::complete.cases(sp_raw$test), ]
@@ -167,7 +178,8 @@ ts_preprocess <- function(data,
   )
 
   # Step 7: Visualise (on cleaned train)
-  viz <- visualize_data(clean_train, raw_data = sp_raw$train, verbose = FALSE)
+  viz <- visualize_data(clean_train, raw_data = sp_raw$train, verbose = FALSE,
+                         plot = plot)
 
   # Step 8: Scale -- fit on train only, apply to test
   sc <- scale_data(sp, method = scale_method, verbose = FALSE)
@@ -199,7 +211,8 @@ ts_preprocess <- function(data,
 
     cat(sprintf("  [4/8] Missing Value Analysis  (train only)\n"))
     cat(sprintf("        %.2f%%  |  %d / %d cols  |  %s  -- %s\n\n",
-                ana$overall_pct * 100, miss_cols, ncol(sp_raw$train),
+                ana$overall_pct * 100, miss_cols,
+                ncol(sp_raw$train) - length(.time_cols(sp_raw$train)),
                 miss_action, miss_reason))
 
     cat(sprintf("  [5/8] Handle Missing Values  (train)\n"))
@@ -216,11 +229,21 @@ ts_preprocess <- function(data,
       cat("\n\n")
     }
 
-    cat(sprintf("  [6/8] Handle Missing Values  (test -- forward-fill from train tail)\n"))
     n_test_na_before <- sum(is.na(sp_raw$test))
     n_test_na_after  <- sum(is.na(test_clean))
-    cat(sprintf("        %d NA cells filled  |  tail_n = %d rows used\n\n",
-                n_test_na_before - n_test_na_after, impute_tail_n))
+    if (clean_train$action == "drop") {
+      cat(sprintf("  [6/8] Handle Missing Values  (test -- rows with NA dropped)\n"))
+      cat(sprintf("        %d -> %d rows  (-%d dropped)\n\n",
+                  nrow(sp_raw$test), n_test, nrow(sp_raw$test) - n_test))
+    } else if (clean_train$method == "knn") {
+      cat(sprintf("  [6/8] Handle Missing Values  (test -- KNN, donors from train only)\n"))
+      cat(sprintf("        %d NA cells filled\n\n",
+                  n_test_na_before - n_test_na_after))
+    } else {
+      cat(sprintf("  [6/8] Handle Missing Values  (test -- forward-fill from train tail)\n"))
+      cat(sprintf("        %d NA cells filled  |  tail_n = %d rows used\n\n",
+                  n_test_na_before - n_test_na_after, impute_tail_n))
+    }
 
     cat(sprintf("  [7/8] Visualise\n"))
     cat(sprintf("        %d scatter page(s) generated\n\n", length(viz$scatter_plots)))

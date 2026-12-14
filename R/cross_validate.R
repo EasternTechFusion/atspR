@@ -13,8 +13,13 @@
 #' the data before folding, guaranteeing every fold (including fold 1) has
 #' enough data to train on.
 #'
-#' @param scale_result The list returned by [scale_data()]; provides
-#'   `train_scaled`.  Alternatively, supply a plain `data.frame` to `train`.
+#' @param scale_result The list returned by [scale_data()]. Its **unscaled**
+#'   `train` element is what gets split into folds, and its `method` and
+#'   `cols` tell the function how to re-fit the scaler on each fold's training
+#'   part only (the already-scaled `train_scaled` is deliberately *not* used,
+#'   otherwise the data would be scaled twice and every fold's scaling
+#'   parameters would already contain information from later folds).
+#'   Alternatively, supply a plain `data.frame` to `train`.
 #' @param train A `data.frame`.  Used only when `scale_result` is `NULL`.
 #' @param target_col Character.  Name of the response column.
 #' @param model_fn Function with signature `function(train_fold, val_fold)`.
@@ -28,22 +33,16 @@
 #'     \item{`"lm"`}{(default) Plain linear regression via `stats::lm()`:
 #'       numeric predictors enter additively (no smoothing), non-numeric
 #'       predictors are coerced to `factor()`. A simple, fast baseline.}
-#'     \item{`"gam"`}{`mgcv::gam()`. Every numeric predictor is fit
-#'       with a smooth term `s(x, k = ...)` (basis dimension auto-capped to
-#'       the number of unique values in the training fold) and every
-#'       non-numeric predictor is coerced to `factor()`. This captures
-#'       non-linear trend/seasonality (e.g. water level, VPD) far better than
-#'       a plain linear fit.}
 #'     \item{`"rf"`}{Random Forest via `randomForest::randomForest()`.
 #'       `ntree` is controlled by `rf_ntree` (default 500).}
 #'     \item{`"dt"`}{Decision Tree via `rpart::rpart()`. Tree complexity is
 #'       controlled by `dt_cp` (default 0.01).}
 #'   }
-#'   All four built-ins share the same predictor handling: date/POSIXct/
+#'   All three built-ins share the same predictor handling: date/POSIXct/
 #'   difftime columns are coerced to numeric, and a `.time_index` fallback
-#'   predictor is used if `target_col` is the only column present. Set
-#'   `model_type = "gam"` if the series is expected to be non-linear (e.g.
-#'   water level, VPD) -- the plain `"lm"` default may under-fit those cases.
+#'   predictor is used if `target_col` is the only column present. The plain
+#'   `"lm"` default may under-fit a clearly non-linear series; in that case
+#'   try `"rf"` or `"dt"`, or supply your own `model_fn`.
 #' @param rf_ntree Integer. Number of trees for `model_type = "rf"`
 #'   (default 500). Ignored otherwise.
 #' @param dt_cp Numeric. Complexity parameter for `model_type = "dt"`
@@ -99,7 +98,7 @@ cross_validate <- function(scale_result   = NULL,
                            train          = NULL,
                            target_col,
                            model_fn       = NULL,
-                           model_type     = c("lm", "gam", "rf", "dt"),
+                           model_type     = c("lm", "rf", "dt"),
                            rf_ntree       = 500L,
                            dt_cp          = 0.01,
                            lags           = 1L,
@@ -131,9 +130,16 @@ cross_validate <- function(scale_result   = NULL,
 
   # -- Resolve training data -------------------------------------------------
   if (!is.null(scale_result)) {
-    train_data   <- scale_result$train   # unscaled -- scaler re-fitted per fold
-    scale_method <- scale_result$method
-    scale_cols   <- scale_result$cols
+    # Exact-name access ([[ ]]) on purpose: `$` partial-matches list names, and
+    # `scale_result$train` would silently return `train_scaled`.
+    train_data <- scale_result[["train"]]   # unscaled -- scaler re-fitted per fold
+    if (is.null(train_data))
+      rlang::abort(paste0(
+        "`scale_result` has no unscaled `train` element. ",
+        "Pass the list returned by scale_data() (atspR >= this version), ",
+        "or supply an unscaled data.frame via `train`."))
+    scale_method <- scale_result[["method"]]
+    scale_cols   <- scale_result[["cols"]]
   } else if (!is.null(train)) {
     train_data   <- train
     scale_method <- NULL
@@ -177,7 +183,7 @@ cross_validate <- function(scale_result   = NULL,
   #   validation fold contains a timestamp unseen in training (which is
   #   guaranteed for walk-forward CV on a date/time column). Coerce them to
   #   plain numeric here instead.
-  # - Character columns are coerced to factor() so rf/dt/gam all handle them
+  # - Character columns are coerced to factor() so lm/rf/dt all handle them
   #   consistently; factor levels in val_fold are aligned to train_fold's
   #   levels so unseen categories become NA rather than erroring downstream.
   .prep_predictors <- function(train_fold, val_fold) {
@@ -239,7 +245,7 @@ cross_validate <- function(scale_result   = NULL,
     }
 
     # -- Drop qualitative predictors that are constant in this fold ------------
-    # lm()/gam() error out ("contrasts can be applied only to factors with 2
+    # lm() errors out ("contrasts can be applied only to factors with 2
     # or more levels") whenever a factor column happens to take only one
     # value across train_fold -- common in walk-forward CV when e.g. a
     # Station/Region column is still constant in the early, smaller training
@@ -317,66 +323,18 @@ cross_validate <- function(scale_result   = NULL,
   # (quantitative) or factor/character/logical (qualitative). Checked
   # explicitly here -- rather than just "!is.numeric()" -- so a stray type
   # (e.g. complex, Date that slipped through) isn't silently treated as
-  # qualitative. Used by both "lm" and "gam" to decide whether a predictor
-  # gets a linear/smooth term (quantitative) or is wrapped in factor()
-  # (qualitative, one coefficient per level).
+  # qualitative. Used by "lm" to decide whether a predictor gets a linear
+  # term (quantitative) or is wrapped in factor() (qualitative, one
+  # coefficient per level).
   .is_qualitative <- function(x) is.factor(x) || is.character(x) || is.logical(x)
 
-  # -- Default models: lm / gam / rf / dt -------------------------------------
+  # -- Default models: lm / rf / dt -------------------------------------------
   # "lm" (the default) fits the predictor set with plain stats::lm() -- a
-  # simple, fast linear baseline. For "gam", numeric predictors instead get a
-  # smooth s(x, k = ...) term and non-numeric predictors are coerced to
-  # factor(); this is more forgiving than lm() when the series is non-linear
-  # (e.g. water level) and/or only has one predictor (e.g. a time index),
-  # which can otherwise produce spuriously negative R2 on validation folds.
-  # "rf" and "dt" use the same predictor prep but fit
-  # randomForest::randomForest() / rpart::rpart() instead.
+  # simple, fast linear baseline. "rf" and "dt" use the same predictor prep
+  # but fit randomForest::randomForest() / rpart::rpart() instead.
   if (is_default_model) {
 
-    if (model_type == "gam") {
-
-      model_fn <- function(train_fold, val_fold) {
-        p    <- .prep_predictors(train_fold, val_fold)
-        train_fold <- p$train_fold; val_fold <- p$val_fold; predictors <- p$predictors
-
-        # Build one term per predictor: s(x, k = ...) for numeric, factor(x) otherwise.
-        # k is capped below both 10 and (unique values - 1) so gam() doesn't error
-        # on short/sparse folds, and floored at 3 (mgcv's minimum useful basis).
-        # If a numeric predictor has fewer than 4 unique values, there isn't
-        # enough distinct data for even a k=3 basis (mgcv errors with "A term
-        # has fewer unique covariate combinations than specified maximum
-        # degrees of freedom") -- fall back to a plain linear term for it
-        # instead of a smooth.
-        terms <- vapply(predictors, function(v) {
-          col <- train_fold[[v]]
-          if (.is_qualitative(col)) {
-            sprintf("factor(%s)", v)
-          } else {
-            n_unique <- length(unique(col))
-            if (n_unique < 4L) {
-              v
-            } else {
-              k_basis <- max(3L, min(10L, n_unique - 1L))
-              sprintf("s(%s, k = %d)", v, k_basis)
-            }
-          }
-        }, character(1))
-
-        fmla <- stats::as.formula(paste(target_col, "~", paste(terms, collapse = " + ")))
-
-        tryCatch({
-          fit   <- mgcv::gam(fmla, data = train_fold, method = "REML")
-          preds <- as.numeric(stats::predict(fit, newdata = val_fold))
-          .fold_metrics(preds, val_fold[[target_col]])
-        }, error = function(e) {
-          if (verbose)
-            cat(sprintf("  [Fold failed] %s | formula: %s\n", conditionMessage(e), paste(deparse(fmla), collapse = " ")))
-          warning("Fold failed: ", conditionMessage(e))
-          c(RMSE = NA_real_, MAE = NA_real_, R2 = NA_real_)
-        })
-      }
-
-    } else if (model_type == "rf") {
+    if (model_type == "rf") {
 
       if (!requireNamespace("randomForest", quietly = TRUE))
         rlang::abort("Package 'randomForest' is required for `model_type = \"rf\"`. Install it with install.packages('randomForest').")
@@ -429,9 +387,9 @@ cross_validate <- function(scale_result   = NULL,
         train_fold <- p$train_fold; val_fold <- p$val_fold; predictors <- p$predictors
 
         # Plain additive terms: numeric predictors used as-is, non-numeric
-        # wrapped in factor() -- same predictor handling as gam/rf/dt, just
-        # without a smooth or a tree, so this is the simplest possible
-        # baseline to compare the others against.
+        # wrapped in factor() -- same predictor handling as rf/dt, just
+        # without a tree, so this is the simplest possible baseline to
+        # compare the others against.
         terms <- vapply(predictors, function(v) {
           col <- train_fold[[v]]
           if (.is_qualitative(col)) sprintf("factor(%s)", v) else v

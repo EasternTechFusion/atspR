@@ -20,6 +20,23 @@
 #' @param time_col Character. Name of the datetime column to use as x-axis.
 #'   If `NULL` (default), row index is used instead.
 #' @param x_col,y_col Ignored. Kept for backward compatibility.
+#' @param plot Logical. If `TRUE` (default) each page is printed to the active
+#'   graphics device. The ggplot objects are built and returned in
+#'   `$scatter_plots` either way, so `plot = FALSE` only suppresses drawing.
+#' @param point_size Numeric > 0. Size of the original (non-imputed) points.
+#'   Default `1.2`.
+#' @param imputed_size Numeric > 0. Size of the imputed points. Default `1.6`
+#'   (previously a fixed `2.8`). Lower it (e.g. `0.8`) when a large share of
+#'   the points is imputed and they hide the original data.
+#' @param point_alpha Numeric in (0, 1]. Opacity of the points. Default `0.85`.
+#' @param imputed_shape Shape of the imputed points: an integer `0`-`25`
+#'   (see `?ggplot2::shape`) or a single character. Default `1` (hollow
+#'   circle), which lets the original points underneath stay visible. Other
+#'   useful choices: `4` (cross), `3` (plus), `5` (hollow diamond),
+#'   `21` (filled circle).
+#'
+#' Original points are drawn on top of the imputed points, so the real data
+#' are never hidden when most of the series is imputed.
 #'
 #' @return An invisible list with elements `scatter_plots` (a list of ggplot
 #'   objects, one per page) and `before_after` (data.frame or NULL).
@@ -38,7 +55,26 @@ visualize_data <- function(handle_result,
                            verbose       = TRUE,
                            time_col      = NULL,
                            x_col         = NULL,
-                           y_col         = NULL) {
+                           y_col         = NULL,
+                           plot          = TRUE,
+                           point_size    = 1.2,
+                           imputed_size  = 1.6,
+                           point_alpha   = 0.85,
+                           imputed_shape = 1L) {
+
+  for (arg in c("point_size", "imputed_size")) {
+    v <- get(arg)
+    if (!is.numeric(v) || length(v) != 1L || is.na(v) || v <= 0)
+      rlang::abort(sprintf("`%s` must be a single positive number.", arg))
+  }
+  ok_shape <- length(imputed_shape) == 1L && !is.na(imputed_shape) &&
+    ((is.numeric(imputed_shape) && imputed_shape >= 0 && imputed_shape <= 25) ||
+     (is.character(imputed_shape) && nchar(imputed_shape) == 1L))
+  if (!ok_shape)
+    rlang::abort("`imputed_shape` must be an integer 0-25 or a single character.")
+  if (!is.numeric(point_alpha) || length(point_alpha) != 1L ||
+      is.na(point_alpha) || point_alpha <= 0 || point_alpha > 1)
+    rlang::abort("`point_alpha` must be a single number in (0, 1].")
 
   data_clean   <- handle_result$data_clean
   imputed_mask <- handle_result$imputed_mask
@@ -54,8 +90,8 @@ visualize_data <- function(handle_result,
 
   colours <- c(Original = unname(.pp_palette["original"]),
                Imputed  = unname(.pp_palette["imputed"]))
-  shapes  <- c(Original = 16L, Imputed = 17L)
-  sizes   <- c(Original = 1.2, Imputed = 2.8)
+  shapes  <- c(Original = 16L, Imputed = imputed_shape)
+  sizes   <- c(Original = point_size, Imputed = imputed_size)
 
   has_imputed <- action == "impute" &&
     any(as.matrix(imputed_mask[, num_cols, drop = FALSE]), na.rm = TRUE)
@@ -111,24 +147,35 @@ visualize_data <- function(handle_result,
 
     p <- ggplot2::ggplot(
       long_df,
-      ggplot2::aes(x = index, y = value,
-                   colour = point_type,
-                   shape  = point_type,
-                   size   = point_type)
+      ggplot2::aes(x = index, y = value)
     ) +
       ggplot2::geom_line(
         ggplot2::aes(group = 1),
         colour = "grey70", linewidth = 0.4, alpha = 0.7
       ) +
-      ggplot2::geom_point(alpha = 0.85) +
+      # imputed first, original on top -> real data are never hidden
+      ggplot2::geom_point(
+        data = function(d) d[d$point_type == "Imputed", , drop = FALSE],
+        ggplot2::aes(colour = point_type,
+                     shape  = point_type,
+                     size   = point_type),
+        alpha = point_alpha
+      ) +
+      ggplot2::geom_point(
+        data = function(d) d[d$point_type == "Original", , drop = FALSE],
+        ggplot2::aes(colour = point_type,
+                     shape  = point_type,
+                     size   = point_type),
+        alpha = point_alpha
+      ) +
       ggplot2::facet_wrap(
         ~ variable,
         scales = "free_y",
         ncol   = min(2L, length(page_cols))
       ) +
-      ggplot2::scale_colour_manual(values = colours, name = NULL) +
-      ggplot2::scale_shape_manual (values = shapes,  name = NULL) +
-      ggplot2::scale_size_manual  (values = sizes,   name = NULL) +
+      ggplot2::scale_colour_manual(values = colours, name = NULL, breaks = names(colours)) +
+      ggplot2::scale_shape_manual (values = shapes,  name = NULL, breaks = names(shapes)) +
+      ggplot2::scale_size_manual  (values = sizes,   name = NULL, breaks = names(sizes)) +
       ggplot2::labs(
         title    = page_title,
         subtitle = subtitle_txt,
@@ -144,7 +191,7 @@ visualize_data <- function(handle_result,
         panel.spacing   = ggplot2::unit(1, "lines")
       )
 
-    print(p)
+    if (plot) print(p)
     scatter_plots[[page]] <- p
 
     if (verbose && n_pages > 1)

@@ -29,6 +29,22 @@ utils::globalVariables(c("variable", "value", "index", "point_type"))
   invisible(data)
 }
 
+# -- Datetime-like columns (Date / POSIXct / POSIXlt) -------------------------
+.time_cols <- function(data) {
+  names(data)[vapply(data, function(x)
+    inherits(x, c("Date", "POSIXct", "POSIXlt")), logical(1))]
+}
+
+# -- Overall missing rate over VALUE columns only -----------------------------
+# Datetime columns are excluded from both the numerator and the denominator so
+# that a (complete) timestamp column does not dilute the missing rate.
+.missing_rate <- function(data) {
+  val_cols <- setdiff(names(data), .time_cols(data))
+  n_cells  <- nrow(data) * length(val_cols)
+  if (n_cells == 0) return(0)
+  sum(is.na(data[, val_cols, drop = FALSE])) / n_cells
+}
+
 # -- Select only numeric columns ---------------------------------------------
 .numeric_cols <- function(data) {
   names(Filter(is.numeric, data))

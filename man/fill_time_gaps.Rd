@@ -31,9 +31,11 @@ date and time are stored in separate columns.}
 \item \code{"month"}   - calendar months (1, 2, 3, ...)
 \item \code{"quarter"} - calendar quarters of 3 months each (Q1, Q2, Q3, Q4)
 }
-Note: \code{"month"} and \code{"quarter"} require the timestamp column to be \code{Date}
-and each value to fall on the first day of the month
-(e.g. \code{2024-01-01}, \code{2024-04-01}).}
+Note: \code{"month"} and \code{"quarter"} require each value to fall on the
+first day of the month (e.g. \code{2024-01-01}, \code{2024-04-01}). If the
+timestamp column is \code{POSIXct}/\code{POSIXlt} (e.g. from \code{readxl::read_excel()},
+which always returns datetimes), it is auto-converted to \code{Date}
+(time-of-day dropped) with a message.}
 
 \item{tolerance}{Numeric seconds, or \code{NULL}. Only used when
 \verb{unit \\\%in\\\% c("sec","min","hour","day")}. Maximum distance an observed

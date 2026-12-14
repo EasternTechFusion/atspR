@@ -22,6 +22,11 @@ An invisible list with elements:
 \describe{
 \item{\code{train_scaled}}{Scaled training \code{data.frame}.}
 \item{\code{test_scaled}}{Scaled test \code{data.frame}.}
+\item{\code{train}}{The training \code{data.frame} exactly as received, i.e.
+\strong{before} scaling. \code{\link[=cross_validate]{cross_validate()}} needs it so that the scaler can
+be re-fitted inside every fold (no future information leaks into a
+fold's scaling parameters).}
+\item{\code{test}}{The test \code{data.frame} exactly as received (unscaled).}
 \item{\code{params}}{Per-column scaling parameters (fitted on train only).}
 \item{\code{method}}{The scaling method used.}
 \item{\code{method_reason}}{Why the method was selected (auto mode only).}

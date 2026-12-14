@@ -12,7 +12,12 @@ visualize_data(
   verbose = TRUE,
   time_col = NULL,
   x_col = NULL,
-  y_col = NULL
+  y_col = NULL,
+  plot = TRUE,
+  point_size = 1.2,
+  imputed_size = 1.6,
+  point_alpha = 0.85,
+  imputed_shape = 1L
 )
 }
 \arguments{
@@ -32,6 +37,28 @@ Default \code{10}.}
 If \code{NULL} (default), row index is used instead.}
 
 \item{x_col, y_col}{Ignored. Kept for backward compatibility.}
+
+\item{plot}{Logical. If \code{TRUE} (default) each page is printed to the active
+graphics device. The ggplot objects are built and returned in
+\verb{$scatter_plots} either way, so \code{plot = FALSE} only suppresses drawing.}
+
+\item{point_size}{Numeric > 0. Size of the original (non-imputed) points.
+Default \code{1.2}.}
+
+\item{imputed_size}{Numeric > 0. Size of the imputed points. Default \code{1.6}
+(previously a fixed \code{2.8}). Lower it (e.g. \code{0.8}) when a large share of
+the points is imputed and they hide the original data.}
+
+\item{point_alpha}{Numeric in (0, 1]. Opacity of the points. Default \code{0.85}.}
+
+\item{imputed_shape}{Shape of the imputed points: an integer \code{0}-\code{25}
+(see \code{?ggplot2::shape}) or a single character. Default \code{1} (hollow
+circle), which lets the original points underneath stay visible. Other
+useful choices: \code{4} (cross), \code{3} (plus), \code{5} (hollow diamond),
+\code{21} (filled circle).
+
+Original points are drawn on top of the imputed points, so the real data
+are never hidden when most of the series is imputed.}
 }
 \value{
 An invisible list with elements \code{scatter_plots} (a list of ggplot

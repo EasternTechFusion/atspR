@@ -94,6 +94,11 @@
 #' \describe{
 #'   \item{`train_scaled`}{Scaled training `data.frame`.}
 #'   \item{`test_scaled`}{Scaled test `data.frame`.}
+#'   \item{`train`}{The training `data.frame` exactly as received, i.e.
+#'     **before** scaling. [cross_validate()] needs it so that the scaler can
+#'     be re-fitted inside every fold (no future information leaks into a
+#'     fold's scaling parameters).}
+#'   \item{`test`}{The test `data.frame` exactly as received (unscaled).}
 #'   \item{`params`}{Per-column scaling parameters (fitted on train only).}
 #'   \item{`method`}{The scaling method used.}
 #'   \item{`method_reason`}{Why the method was selected (auto mode only).}
@@ -190,6 +195,8 @@ scale_data <- function(split_result,
   }
 
   invisible(list(
+    train         = train,          # unscaled -- consumed by cross_validate()
+    test          = test,
     train_scaled  = train_scaled,
     test_scaled   = test_scaled,
     params        = params,
