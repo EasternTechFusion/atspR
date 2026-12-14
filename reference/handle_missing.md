@@ -78,8 +78,14 @@ Decision rules:
 
 - `n > 50` and `missing <= 5%` -\> drop rows with NA
 
-When imputing, linear interpolation is the default; KNN imputation is
-available as an alternative.
+When imputing, linear interpolation is the default; KNN imputation
+([`VIM::kNN`](https://rdrr.io/pkg/VIM/man/kNN.html)) is available as an
+alternative. The same [`VIM::kNN`](https://rdrr.io/pkg/VIM/man/kNN.html)
+call is used for the training set and (inside
+[`ts_preprocess()`](https://easterntechfusion.github.io/atspR/reference/ts_preprocess.md))
+for the test set; test rows are imputed one at a time using training
+rows as the only donors, so no test information leaks into any imputed
+value.
 
 ## Examples
 
@@ -91,7 +97,7 @@ ana  <- missing_analysis(airquality, plot = FALSE)
 #>   STEP 3/7 : Missing Value Analysis
 #> ============================================================
 #> 
-#>   Rows    : 153  |  Cols: 6  |  Total cells: 918
+#>   Rows    : 153  |  Value cols: 6  |  Total cells: 918  (datetime excluded)
 #>   Missing : 4.79%  (44 cells)  |  2 / 6 cols affected
 #>   Action  : DROP  -- missing = 4.79% <= 5% threshold, safe to remove rows
 #> 

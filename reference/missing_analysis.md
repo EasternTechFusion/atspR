@@ -1,6 +1,6 @@
 # Analyse Missing Values in a Time-Series Dataset
 
-Computes a per-variable missing-value summary table and draws boxplots
+Computes a per-variable missing-value summary table and builds boxplots
 for every numeric column. Results are returned invisibly as a list so
 they can be passed directly into
 [`handle_missing()`](https://easterntechfusion.github.io/atspR/reference/handle_missing.md).
@@ -19,7 +19,9 @@ missing_analysis(data, plot = TRUE, verbose = TRUE)
 
 - plot:
 
-  Logical. If `TRUE` (default) boxplots are drawn.
+  Logical. If `TRUE` (default) the boxplots are printed to the active
+  graphics device. The plot objects are built and returned in `$plot`
+  either way, so `plot = FALSE` only suppresses drawing.
 
 - verbose:
 
@@ -36,15 +38,23 @@ An invisible list with elements:
 
 - `overall_pct`:
 
-  Overall fraction of missing cells (numeric 0-1).
+  Overall fraction of missing cells in the value columns, i.e. excluding
+  datetime columns (numeric 0-1).
 
 - `plot`:
 
-  A `ggplot` object (boxplots), or `NULL`.
+  A list of `ggplot` objects (boxplots, one per page), or `NULL` when
+  there are no numeric columns.
 
 - `data`:
 
   The original `data` passed in (unchanged).
+
+## Details
+
+The overall missing rate (`overall_pct`) is computed over the **value
+columns only**: datetime columns (`Date`/`POSIXct`) are excluded from
+both the numerator and the denominator.
 
 ## Examples
 
@@ -56,7 +66,7 @@ result <- missing_analysis(airquality)
 #>   STEP 3/7 : Missing Value Analysis
 #> ============================================================
 #> 
-#>   Rows    : 153  |  Cols: 6  |  Total cells: 918
+#>   Rows    : 153  |  Value cols: 6  |  Total cells: 918  (datetime excluded)
 #>   Missing : 4.79%  (44 cells)  |  2 / 6 cols affected
 #>   Action  : DROP  -- missing = 4.79% <= 5% threshold, safe to remove rows
 #> 

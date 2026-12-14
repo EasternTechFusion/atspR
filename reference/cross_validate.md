@@ -12,7 +12,7 @@ cross_validate(
   train = NULL,
   target_col,
   model_fn = NULL,
-  model_type = c("lm", "gam", "rf", "dt"),
+  model_type = c("lm", "rf", "dt"),
   rf_ntree = 500L,
   dt_cp = 0.01,
   lags = 1L,
@@ -28,9 +28,13 @@ cross_validate(
 - scale_result:
 
   The list returned by
-  [`scale_data()`](https://easterntechfusion.github.io/atspR/reference/scale_data.md);
-  provides `train_scaled`. Alternatively, supply a plain `data.frame` to
-  `train`.
+  [`scale_data()`](https://easterntechfusion.github.io/atspR/reference/scale_data.md).
+  Its **unscaled** `train` element is what gets split into folds, and
+  its `method` and `cols` tell the function how to re-fit the scaler on
+  each fold's training part only (the already-scaled `train_scaled` is
+  deliberately *not* used, otherwise the data would be scaled twice and
+  every fold's scaling parameters would already contain information from
+  later folds). Alternatively, supply a plain `data.frame` to `train`.
 
 - train:
 
@@ -61,20 +65,11 @@ cross_validate(
       are coerced to [`factor()`](https://rdrr.io/r/base/factor.html). A
       simple, fast baseline.
 
-  `"gam"`
-
-  :   [`mgcv::gam()`](https://rdrr.io/pkg/mgcv/man/gam.html). Every
-      numeric predictor is fit with a smooth term `s(x, k = ...)` (basis
-      dimension auto-capped to the number of unique values in the
-      training fold) and every non-numeric predictor is coerced to
-      [`factor()`](https://rdrr.io/r/base/factor.html). This captures
-      non-linear trend/seasonality (e.g. water level, VPD) far better
-      than a plain linear fit.
-
   `"rf"`
 
-  :   Random Forest via `randomForest::randomForest()`. `ntree` is
-      controlled by `rf_ntree` (default 500).
+  :   Random Forest via
+      [`randomForest::randomForest()`](https://rdrr.io/pkg/randomForest/man/randomForest.html).
+      `ntree` is controlled by `rf_ntree` (default 500).
 
   `"dt"`
 
@@ -82,12 +77,11 @@ cross_validate(
       [`rpart::rpart()`](https://rdrr.io/pkg/rpart/man/rpart.html). Tree
       complexity is controlled by `dt_cp` (default 0.01).
 
-  All four built-ins share the same predictor handling: date/POSIXct/
+  All three built-ins share the same predictor handling: date/POSIXct/
   difftime columns are coerced to numeric, and a `.time_index` fallback
-  predictor is used if `target_col` is the only column present. Set
-  `model_type = "gam"` if the series is expected to be non-linear (e.g.
-  water level, VPD) – the plain `"lm"` default may under-fit those
-  cases.
+  predictor is used if `target_col` is the only column present. The
+  plain `"lm"` default may under-fit a clearly non-linear series; in
+  that case try `"rf"` or `"dt"`, or supply your own `model_fn`.
 
 - rf_ntree:
 

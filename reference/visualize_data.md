@@ -16,7 +16,12 @@ visualize_data(
   verbose = TRUE,
   time_col = NULL,
   x_col = NULL,
-  y_col = NULL
+  y_col = NULL,
+  plot = TRUE,
+  point_size = 1.2,
+  imputed_size = 1.6,
+  point_alpha = 0.85,
+  imputed_shape = 1L
 )
 ```
 
@@ -52,6 +57,39 @@ visualize_data(
 - x_col, y_col:
 
   Ignored. Kept for backward compatibility.
+
+- plot:
+
+  Logical. If `TRUE` (default) each page is printed to the active
+  graphics device. The ggplot objects are built and returned in
+  `$scatter_plots` either way, so `plot = FALSE` only suppresses
+  drawing.
+
+- point_size:
+
+  Numeric \> 0. Size of the original (non-imputed) points. Default
+  `1.2`.
+
+- imputed_size:
+
+  Numeric \> 0. Size of the imputed points. Default `1.6` (previously a
+  fixed `2.8`). Lower it (e.g. `0.8`) when a large share of the points
+  is imputed and they hide the original data.
+
+- point_alpha:
+
+  Numeric in (0, 1\]. Opacity of the points. Default `0.85`.
+
+- imputed_shape:
+
+  Shape of the imputed points: an integer `0`-`25` (see
+  [`?ggplot2::shape`](https://ggplot2.tidyverse.org/reference/aes_linetype_size_shape.html))
+  or a single character. Default `1` (hollow circle), which lets the
+  original points underneath stay visible. Other useful choices: `4`
+  (cross), `3` (plus), `5` (hollow diamond), `21` (filled circle).
+
+  Original points are drawn on top of the imputed points, so the real
+  data are never hidden when most of the series is imputed.
 
 ## Value
 

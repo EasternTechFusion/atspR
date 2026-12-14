@@ -42,6 +42,18 @@ An invisible list with elements:
 
   Scaled test `data.frame`.
 
+- `train`:
+
+  The training `data.frame` exactly as received, i.e. **before**
+  scaling.
+  [`cross_validate()`](https://easterntechfusion.github.io/atspR/reference/cross_validate.md)
+  needs it so that the scaler can be re-fitted inside every fold (no
+  future information leaks into a fold's scaling parameters).
+
+- `test`:
+
+  The test `data.frame` exactly as received (unscaled).
+
 - `params`:
 
   Per-column scaling parameters (fitted on train only).

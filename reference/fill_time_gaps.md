@@ -62,9 +62,11 @@ fill_time_gaps(
 
   - `"quarter"` - calendar quarters of 3 months each (Q1, Q2, Q3, Q4)
 
-  Note: `"month"` and `"quarter"` require the timestamp column to be
-  `Date` and each value to fall on the first day of the month (e.g.
-  `2024-01-01`, `2024-04-01`).
+  Note: `"month"` and `"quarter"` require each value to fall on the
+  first day of the month (e.g. `2024-01-01`, `2024-04-01`). If the
+  timestamp column is `POSIXct`/`POSIXlt` (e.g. from
+  `readxl::read_excel()`, which always returns datetimes), it is
+  auto-converted to `Date` (time-of-day dropped) with a message.
 
 - tolerance:
 

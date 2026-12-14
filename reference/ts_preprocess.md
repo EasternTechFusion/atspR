@@ -44,11 +44,12 @@ ts_preprocess(
   target_col = NULL,
   k_folds = 5L,
   model_fn = NULL,
-  model_type = c("lm", "gam", "rf", "dt"),
+  model_type = c("lm", "rf", "dt"),
   rf_ntree = 500L,
   dt_cp = 0.01,
   lags = 1L,
-  verbose = TRUE
+  verbose = TRUE,
+  plot = TRUE
 )
 ```
 
@@ -83,6 +84,14 @@ ts_preprocess(
 
   `"linear"` (default) or `"knn"`.
 
+- impute_tail_n:
+
+  Integer (default `10`). Only used when `impute_method = "linear"`. The
+  last `impute_tail_n` rows of the (already imputed) training set are
+  placed in front of the test set before it is forward-filled, so NA
+  values at the start of the test set are filled from the end of the
+  training set rather than left empty. Ignored for `"knn"`.
+
 - scale_method:
 
   `"auto"` (default) auto-selects based on outlier detection, or one of
@@ -104,10 +113,8 @@ ts_preprocess(
 - model_type:
 
   Character. Which built-in default CV model to use when `model_fn` is
-  `NULL`: `"lm"` (default, plain linear regression), `"gam"`
-  (smooth/non-linear fit – recommended if the series is expected to be
-  non-linear, e.g. water level or VPD), `"rf"` (Random Forest), or
-  `"dt"` (Decision Tree). Passed straight through to
+  `NULL`: `"lm"` (default, plain linear regression), `"rf"` (Random
+  Forest), or `"dt"` (Decision Tree). Passed straight through to
   [`cross_validate()`](https://easterntechfusion.github.io/atspR/reference/cross_validate.md).
 
 - rf_ntree:
@@ -131,6 +138,13 @@ ts_preprocess(
 - verbose:
 
   Logical (default `TRUE`).
+
+- plot:
+
+  Logical (default `TRUE`). If `TRUE` the diagnostic plots (boxplots and
+  scatter plots) are printed to the active graphics device. Set `FALSE`
+  for batch / non-interactive use: nothing is drawn, but the plot
+  objects are still built and returned in `result$plots`.
 
 ## Value
 
@@ -214,11 +228,6 @@ result <- ts_preprocess(
 #> ------------------------------------------------------------
 
 
-#> Warning: Using `size` aesthetic for lines was deprecated in ggplot2 3.4.0.
-#> ℹ Please use `linewidth` instead.
-#> ℹ The deprecated feature was likely used in the atspR package.
-#>   Please report the issue at
-#>   <https://github.com/example/Automated-Time-Series-Preprocessing-in-R/issues>.
 
 
 #>   [1/8] Standardise NA indicators  -- done
