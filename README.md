@@ -40,11 +40,11 @@ Raw data
         1. standardize_na()      Convert sentinel values to NA
         2. coerce_numeric()      Parse character columns to numeric
         3. split_data()          Temporal train/test split (BEFORE any imputation)
-        4. missing_analysis()    Summarise NAs on train; decide DROP or IMPUTE
-        5. handle_missing()      Impute train (causal LOCF by default; linear/KNN),
+        4. missing_analysis()    Summarise NAs on train decide DROP or IMPUTE
+        5. handle_missing()      Impute train (causal LOCF by default linear/KNN),
                                  forward-fill test from the end of train
         6. visualize_data()      Plots per variable vs time
-        7. scale_data()          MinMax / Z-score / Robust (auto); target not scaled
+        7. scale_data()          MinMax / Z-score / Robust (auto) target not scaled
         8. cross_validate()      Walk-forward CV (optional): lm / rf / dt
    │
    └─ ts_export()             Write all outputs to CSV
@@ -194,8 +194,8 @@ result <- ts_preprocess(data         = gap$data,
 ```
 ## Notes on validity
 
-* **Leakage control.** The split happens before imputation; the test set is
-  filled with past values only; scalers are fitted on the training set and, in
+* **Leakage control.** The split happens before imputation the test set is
+  filled with past values only scalers are fitted on the training set and, in
   cross-validation, again on each fold's training part.
 * **Causal imputation (default).** `ts_preprocess(causal_impute = TRUE)` fills
   the training set with last-observation-carried-forward so that no future
@@ -207,13 +207,13 @@ result <- ts_preprocess(data         = gap$data,
   are (e.g. wind direction in degrees, numeric codes).
 * **Baseline.** Every CV fold also reports the persistence baseline
   (`RMSE_naive`, `MAE_naive`). A model that does not beat it adds nothing.
-* **What CV measures.** One-step-ahead accuracy with real previous values; a
+* **What CV measures.** One-step-ahead accuracy with real previous values a
   longer forecast horizon will be worse. Rows whose target was imputed are
   excluded from the built-in metrics.
 * **Single series.** Data are treated as one time-ordered series. Process
   several stations separately.
 * **Choose the target carefully.** `VPD` in the examples is computed from
-  temperature and humidity, so predicting it from them is almost deterministic;
+  temperature and humidity, so predicting it from them is almost deterministic
   use a target that is not a function of the predictors for real evaluations.
 
 ## Export Results
