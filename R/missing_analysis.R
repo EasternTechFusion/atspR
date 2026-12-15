@@ -60,17 +60,11 @@ missing_analysis <- function(data, plot = TRUE, verbose = TRUE) {
   # -- Console output --------------------------------------------------------
   if (verbose) {
     miss_cols   <- sum(miss_tbl$n_missing[miss_tbl$variable %in% val_cols] > 0)
-    do_impute   <- (n_rows <= 50) || (overall_pct > 0.05)
-    miss_action <- if (do_impute) "IMPUTE" else "DROP"
-    miss_reason <- if (n_rows <= 50) {
-      sprintf("n = %d <= 50, too few rows to lose any", n_rows)
-    } else if (overall_pct > 0.05) {
-      sprintf("missing = %.2f%% > 5%% threshold", overall_pct * 100)
-    } else {
-      sprintf("missing = %.2f%% <= 5%% threshold, safe to remove rows", overall_pct * 100)
-    }
+    decision    <- .should_impute(data, overall_pct)
+    miss_action <- if (decision$impute) "IMPUTE" else "DROP"
+    miss_reason <- decision$reason
 
-    .header("STEP 3/7 : Missing Value Analysis")
+    .header("Missing Value Analysis")
     cat(sprintf("  Rows    : %d  |  Value cols: %d  |  Total cells: %d  (datetime excluded)\n",
                 n_rows, length(val_cols), n_cells))
     cat(sprintf("  Missing : %s  (%d cells)  |  %d / %d cols affected\n",

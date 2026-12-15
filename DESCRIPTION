@@ -1,6 +1,6 @@
 Package: atspR
 Title: Automated Time-Series Preprocessing in R
-Version: 1.1.0
+Version: 1.2.0
 Authors@R:
     person("Data", "Scientist", email = "ds@example.com", role = c("aut", "cre"))
 Description: An automated preprocessing pipeline for time-series and tabular data.
@@ -8,7 +8,7 @@ Description: An automated preprocessing pipeline for time-series and tabular dat
     filling temporal gaps, imputing missing values (linear interpolation and KNN
     fitted on training data only), leakage-free temporal train/test splitting,
     feature scaling (Min-Max, Z-score, Robust with automatic method selection),
-    k-fold cross-validation, and rich visual diagnostics. All pipeline steps are
+    walk-forward cross-validation, and rich visual diagnostics. All pipeline steps are
     designed to prevent data leakage between training and test sets.
 License: MIT + file LICENSE
 Encoding: UTF-8
@@ -28,6 +28,6 @@ Suggests:
     testthat (>= 3.0.0),
     VIM (>= 6.2.2)
 VignetteBuilder: knitr
-URL: https://github.com/example/Automated-Time-Series-Preprocessing-in-R, https://easterntechfusion.github.io/atspR/
-BugReports: https://github.com/example/Automated-Time-Series-Preprocessing-in-R/issues
+URL: https://github.com/EasternTechFusion/atspR, https://easterntechfusion.github.io/atspR/
+BugReports: https://github.com/EasternTechFusion/atspR/issues
 Config/testthat/edition: 3

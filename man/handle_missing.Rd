@@ -9,6 +9,8 @@ handle_missing(
   data = NULL,
   method = c("linear", "knn"),
   knn_k = 5L,
+  causal = FALSE,
+  target_col = NULL,
   verbose = TRUE
 )
 }
@@ -22,6 +24,17 @@ Alternatively, pass a plain \code{data.frame} to \code{data}.}
 \code{"linear"} (default) or \code{"knn"}.}
 
 \item{knn_k}{Integer.  Number of neighbours for KNN (default 5).}
+
+\item{causal}{Logical (default \code{FALSE}).  Only for \code{method = "linear"}.
+\code{FALSE} interpolates between the previous and the \strong{next} observed
+value, which looks into the future. That is acceptable for descriptive
+work but leaks future information into any later walk-forward
+validation. \code{TRUE} uses last-observation-carried-forward only (the same
+rule that \code{\link[=ts_preprocess]{ts_preprocess()}} applies to the test set); leading NAs have no
+past value and are back-filled with the first observed value.}
+
+\item{target_col}{Character or \code{NULL}.  Response column; it is excluded from
+the KNN distance so the target never influences how features are imputed.}
 
 \item{verbose}{Logical.  Print progress messages (default \code{TRUE}).}
 }
@@ -39,15 +52,20 @@ An invisible list with elements:
 }
 \description{
 Automatically chooses between \strong{imputation} and \strong{row deletion} based on
-two criteria: dataset size (\code{n}) and overall missing rate.
+dataset size (\code{n}), the overall missing rate and the worst single column.
 }
 \details{
 Decision rules:
 \itemize{
 \item \code{n <= 50}                      -> always impute (data too small to lose rows)
-\item \code{n > 50} and \verb{missing > 5\%}   -> impute
-\item \code{n > 50} and \verb{missing <= 5\%}  -> drop rows with NA
+\item \code{n > 50} and overall \verb{missing > 5\%}   -> impute
+\item \code{n > 50}, overall \verb{<= 5\%} but some column \verb{> 5\%} missing -> impute
+\item otherwise                      -> drop rows with NA
 }
+For time series, row deletion breaks the regular time spacing that lags
+rely on, so prefer imputation (e.g. by making sure a column is above the
+threshold, or by calling \code{\link[=fill_time_gaps]{fill_time_gaps()}} first, which inserts NA rows
+that then get imputed).
 
 When imputing, linear interpolation is the default;
 KNN imputation (\code{VIM::kNN}) is available as an alternative. The same

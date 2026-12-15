@@ -16,6 +16,7 @@ cross_validate(
   k = 5L,
   min_train_size = 0.2,
   cor_threshold = 0.95,
+  imputed_mask = NULL,
   verbose = TRUE
 )
 }
@@ -88,6 +89,13 @@ as redundant, regardless of type; (2) two numeric columns whose absolute
 Pearson correlation is at or above \code{cor_threshold} are also treated as
 redundant.}
 
+\item{imputed_mask}{Optional \code{data.frame} of logical flags with one row per
+training row (e.g. \code{imputed_mask} from \code{\link[=handle_missing]{handle_missing()}}). Validation rows
+whose \strong{target} value was imputed are left out of the metrics of the
+built-in models (an interpolated value is smooth and easy to predict and
+would flatter the error). A custom \code{model_fn} receives all rows and has to
+do its own filtering.}
+
 \item{verbose}{Logical (default \code{TRUE}).}
 }
 \value{
@@ -109,6 +117,21 @@ user-supplied model function. Each validation fold is always preceded
 only by past data, so no future information leaks into training.
 }
 \details{
+\strong{What this validation measures.} The built-in models are evaluated as
+\emph{one-step-ahead} predictors: lag features of a validation row use the real
+previous observations, and there is no gap between the training window and
+the validation fold. Errors therefore describe one-step-ahead accuracy and
+are optimistic for longer forecast horizons.
+
+\strong{Units.} The target column is never rescaled inside the folds, so RMSE and
+MAE are in the original units of the target and comparable across folds.
+Features listed in \code{scale_result$cols} are re-scaled per fold using that
+fold's training part only.
+
+Besides the model metrics, every fold reports \code{RMSE_naive} and \code{MAE_naive}
+of the persistence baseline (predict "same as the previous observation").
+A model that does not beat this baseline adds no information.
+
 A seed training set of size \code{min_train_size} is reserved from the start of
 the data before folding, guaranteeing every fold (including fold 1) has
 enough data to train on.

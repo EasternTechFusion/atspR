@@ -5,18 +5,23 @@
 
 #' Run the Full Preprocessing Pipeline
 #'
-#' Executes all pipeline steps in order:
+#' Executes the pipeline steps in order:
 #' \enumerate{
 #'   \item [standardize_na()]  - convert custom missing indicators to NA
 #'   \item [coerce_numeric()]  - auto-convert character cols to numeric
-#'   \item [fill_time_gaps()]  - insert missing timestamps (optional)
 #'   \item [split_data()]      - temporal train/test split (before imputation)
 #'   \item [missing_analysis()] - assess missing values on train only
 #'   \item [handle_missing()]   - impute/drop train; forward-fill test from train tail
 #'   \item [visualize_data()]   - scatter plots per variable vs index
-#'   \item [scale_data()]       - feature scaling (fit on train only)
-#'   \item [cross_validate()]   - k-fold CV on training set (optional)
+#'   \item [scale_data()]       - feature scaling (fit on train only; the target
+#'     column is not scaled)
+#'   \item [cross_validate()]   - walk-forward CV on the training set (optional)
 #' }
+#' [combine_datetime()] and [fill_time_gaps()] are **not** called here; run
+#' them beforehand and pass the result as `data`.
+#'
+#' The data are assumed to be a single, time-ordered series (one row per time
+#' step). Panel data with several stations need to be processed per station.
 #'
 #' @param data A `data.frame` with rows ordered by time.
 #' @param na_strings Character vector. Extra strings to treat as `NA`,
@@ -29,6 +34,13 @@
 #'   Default `0.8`.
 #' @param train_ratio Numeric in (0, 1). Default `0.8`.
 #' @param impute_method `"linear"` (default) or `"knn"`.
+#' @param causal_impute Logical (default `TRUE`). Only for
+#'   `impute_method = "linear"`. `TRUE` fills the training set with
+#'   last-observation-carried-forward, i.e. with past values only (the same rule
+#'   as for the test set), so that no future value leaks into the walk-forward
+#'   validation. `FALSE` interpolates between the previous and the next
+#'   observation (see [handle_missing()]). Leading NAs are back-filled with the
+#'   first observed value in either case.
 #' @param impute_tail_n Integer (default `10`). Only used when
 #'   `impute_method = "linear"`. The last `impute_tail_n` rows of the (already
 #'   imputed) training set are placed in front of the test set before it is
@@ -62,9 +74,14 @@
 #'
 #' @return An invisible list with elements:
 #' \describe{
-#'   \item{`data_clean`}{Cleaned data.frame.}
+#'   \item{`data_clean`}{Cleaned (unscaled) train and test sets stacked in
+#'     time order.}
 #'   \item{`train`}{Unscaled training set.}
 #'   \item{`test`}{Unscaled test set.}
+#'   \item{`train_idx`, `test_idx`}{Row positions (in `data` after steps 1-2)
+#'     of the rows kept in `train` / `test`; rows removed by deletion are absent.}
+#'   \item{`imputed_mask`}{Logical data.frame marking imputed cells of
+#'     `train` (`NULL` when rows were deleted instead).}
 #'   \item{`train_scaled`}{Scaled training set -- ready for modelling.}
 #'   \item{`test_scaled`}{Scaled test set.}
 #'   \item{`scale_params`}{Scaling parameters (fitted on train only).}
@@ -106,6 +123,7 @@ ts_preprocess <- function(data,
                           train_ratio   = 0.8,
                           impute_method = "linear",
                           impute_tail_n = 10L,
+                          causal_impute = TRUE,
                           scale_method  = "auto",
                           target_col    = NULL,
                           k_folds       = 5L,
@@ -151,7 +169,9 @@ ts_preprocess <- function(data,
   ana <- missing_analysis(sp_raw$train, plot = plot, verbose = FALSE)
 
   # Step 5: Impute / drop TRAIN only
-  clean_train <- handle_missing(ana, method = impute_method, verbose = FALSE)
+  clean_train <- handle_missing(ana, method = impute_method,
+                                causal = causal_impute,
+                                target_col = target_col, verbose = FALSE)
 
   # Step 6: Impute TEST without leakage:
   #         linear -> forward-fill anchored on the train tail
@@ -164,16 +184,26 @@ ts_preprocess <- function(data,
       test   = sp_raw$test,
       train  = clean_train$data_clean,
       method = impute_method,
-      tail_n = impute_tail_n
+      tail_n = impute_tail_n,
+      knn_exclude = target_col
     )
+  }
+
+  # Row positions that survived (rows are only removed in the "drop" branch)
+  if (clean_train$action == "drop") {
+    keep_train <- stats::complete.cases(sp_raw$train)
+    keep_test  <- stats::complete.cases(sp_raw$test)
+  } else {
+    keep_train <- rep(TRUE, nrow(sp_raw$train))
+    keep_test  <- rep(TRUE, nrow(sp_raw$test))
   }
 
   # Reassemble a split-result-like object for downstream steps
   sp <- list(
     train     = clean_train$data_clean,
     test      = test_clean,
-    train_idx = sp_raw$train_idx,
-    test_idx  = sp_raw$test_idx,
+    train_idx = sp_raw$train_idx[keep_train],
+    test_idx  = sp_raw$test_idx[keep_test],
     ratio     = sp_raw$ratio
   )
 
@@ -181,8 +211,10 @@ ts_preprocess <- function(data,
   viz <- visualize_data(clean_train, raw_data = sp_raw$train, verbose = FALSE,
                          plot = plot)
 
-  # Step 8: Scale -- fit on train only, apply to test
-  sc <- scale_data(sp, method = scale_method, verbose = FALSE)
+  # Step 8: Scale -- fit on train only, apply to test. The target is left in
+  #         original units so that CV errors are interpretable.
+  sc <- scale_data(sp, method = scale_method, exclude_cols = target_col,
+                   verbose = FALSE)
 
   # -- Print unified pipeline summary ----------------------------------------
   if (verbose) {
@@ -191,13 +223,7 @@ ts_preprocess <- function(data,
     n_train_clean <- nrow(clean_train$data_clean)
     n_test     <- nrow(test_clean)
 
-    miss_reason <- if (n_train <= 50) {
-      sprintf("n = %d <= 50, always impute", n_train)
-    } else if (ana$overall_pct > 0.05) {
-      sprintf("missing = %.2f%% > 5%% threshold", ana$overall_pct * 100)
-    } else {
-      sprintf("missing = %.2f%% <= 5%% threshold, safe to drop", ana$overall_pct * 100)
-    }
+    miss_reason <- .should_impute(sp_raw$train, ana$overall_pct)$reason
     miss_action <- if (clean_train$action == "drop") "DROP" else paste0("IMPUTE (", toupper(clean_train$method), ")")
 
     cat(sprintf("  [1/8] Standardise NA indicators  -- done\n\n"))
@@ -290,6 +316,8 @@ ts_preprocess <- function(data,
                                     dt_cp      = dt_cp,
                                     lags       = lags,
                                     k          = k_folds,
+                                    imputed_mask = if (clean_train$action == "impute")
+                                      clean_train$imputed_mask else NULL,
                                     verbose    = verbose)
     cv_summary    <- cv$summary
     cv_folds      <- cv$fold_results
@@ -297,9 +325,12 @@ ts_preprocess <- function(data,
   }
 
   invisible(list(
-    data_clean        = clean_train$data_clean,
+    data_clean        = rbind(sp$train, sp$test),
     train             = sp$train,
     test              = sp$test,
+    train_idx         = sp$train_idx,
+    test_idx          = sp$test_idx,
+    imputed_mask      = if (clean_train$action == "impute") clean_train$imputed_mask else NULL,
     train_scaled      = sc$train_scaled,
     test_scaled       = sc$test_scaled,
     scale_params      = sc$params,

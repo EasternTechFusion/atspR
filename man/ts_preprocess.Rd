@@ -12,6 +12,7 @@ ts_preprocess(
   train_ratio = 0.8,
   impute_method = "linear",
   impute_tail_n = 10L,
+  causal_impute = TRUE,
   scale_method = "auto",
   target_col = NULL,
   k_folds = 5L,
@@ -47,6 +48,14 @@ Default \code{0.8}.}
 imputed) training set are placed in front of the test set before it is
 forward-filled, so NA values at the start of the test set are filled from
 the end of the training set rather than left empty. Ignored for \code{"knn"}.}
+
+\item{causal_impute}{Logical (default \code{TRUE}). Only for
+\code{impute_method = "linear"}. \code{TRUE} fills the training set with
+last-observation-carried-forward, i.e. with past values only (the same rule
+as for the test set), so that no future value leaks into the walk-forward
+validation. \code{FALSE} interpolates between the previous and the next
+observation (see \code{\link[=handle_missing]{handle_missing()}}). Leading NAs are back-filled with the
+first observed value in either case.}
 
 \item{scale_method}{\code{"auto"} (default) auto-selects based on outlier detection,
 or one of \code{"minmax"}, \code{"zscore"}, \code{"robust"}.}
@@ -86,9 +95,14 @@ plot objects are still built and returned in \code{result$plots}.}
 \value{
 An invisible list with elements:
 \describe{
-\item{\code{data_clean}}{Cleaned data.frame.}
+\item{\code{data_clean}}{Cleaned (unscaled) train and test sets stacked in
+time order.}
 \item{\code{train}}{Unscaled training set.}
 \item{\code{test}}{Unscaled test set.}
+\item{\code{train_idx}, \code{test_idx}}{Row positions (in \code{data} after steps 1-2)
+of the rows kept in \code{train} / \code{test}; rows removed by deletion are absent.}
+\item{\code{imputed_mask}}{Logical data.frame marking imputed cells of
+\code{train} (\code{NULL} when rows were deleted instead).}
 \item{\code{train_scaled}}{Scaled training set -- ready for modelling.}
 \item{\code{test_scaled}}{Scaled test set.}
 \item{\code{scale_params}}{Scaling parameters (fitted on train only).}
@@ -104,18 +118,24 @@ was supplied), or NULL if CV was skipped.}
 }
 }
 \description{
-Executes all pipeline steps in order:
+Executes the pipeline steps in order:
 \enumerate{
 \item \code{\link[=standardize_na]{standardize_na()}}  - convert custom missing indicators to NA
 \item \code{\link[=coerce_numeric]{coerce_numeric()}}  - auto-convert character cols to numeric
-\item \code{\link[=fill_time_gaps]{fill_time_gaps()}}  - insert missing timestamps (optional)
 \item \code{\link[=split_data]{split_data()}}      - temporal train/test split (before imputation)
 \item \code{\link[=missing_analysis]{missing_analysis()}} - assess missing values on train only
 \item \code{\link[=handle_missing]{handle_missing()}}   - impute/drop train; forward-fill test from train tail
 \item \code{\link[=visualize_data]{visualize_data()}}   - scatter plots per variable vs index
-\item \code{\link[=scale_data]{scale_data()}}       - feature scaling (fit on train only)
-\item \code{\link[=cross_validate]{cross_validate()}}   - k-fold CV on training set (optional)
+\item \code{\link[=scale_data]{scale_data()}}       - feature scaling (fit on train only; the target
+column is not scaled)
+\item \code{\link[=cross_validate]{cross_validate()}}   - walk-forward CV on the training set (optional)
 }
+\code{\link[=combine_datetime]{combine_datetime()}} and \code{\link[=fill_time_gaps]{fill_time_gaps()}} are \strong{not} called here; run
+them beforehand and pass the result as \code{data}.
+}
+\details{
+The data are assumed to be a single, time-ordered series (one row per time
+step). Panel data with several stations need to be processed per station.
 }
 \examples{
 data(airquality)

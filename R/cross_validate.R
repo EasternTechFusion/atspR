@@ -9,6 +9,21 @@
 #' user-supplied model function. Each validation fold is always preceded
 #' only by past data, so no future information leaks into training.
 #'
+#' **What this validation measures.** The built-in models are evaluated as
+#' *one-step-ahead* predictors: lag features of a validation row use the real
+#' previous observations, and there is no gap between the training window and
+#' the validation fold. Errors therefore describe one-step-ahead accuracy and
+#' are optimistic for longer forecast horizons.
+#'
+#' **Units.** The target column is never rescaled inside the folds, so RMSE and
+#' MAE are in the original units of the target and comparable across folds.
+#' Features listed in `scale_result$cols` are re-scaled per fold using that
+#' fold's training part only.
+#'
+#' Besides the model metrics, every fold reports `RMSE_naive` and `MAE_naive`
+#' of the persistence baseline (predict "same as the previous observation").
+#' A model that does not beat this baseline adds no information.
+#'
 #' A seed training set of size `min_train_size` is reserved from the start of
 #' the data before folding, guaranteeing every fold (including fold 1) has
 #' enough data to train on.
@@ -71,6 +86,12 @@
 #'   as redundant, regardless of type; (2) two numeric columns whose absolute
 #'   Pearson correlation is at or above `cor_threshold` are also treated as
 #'   redundant.
+#' @param imputed_mask Optional `data.frame` of logical flags with one row per
+#'   training row (e.g. `imputed_mask` from [handle_missing()]). Validation rows
+#'   whose **target** value was imputed are left out of the metrics of the
+#'   built-in models (an interpolated value is smooth and easy to predict and
+#'   would flatter the error). A custom `model_fn` receives all rows and has to
+#'   do its own filtering.
 #' @param verbose Logical (default `TRUE`).
 #'
 #' @return An invisible list with elements:
@@ -105,6 +126,7 @@ cross_validate <- function(scale_result   = NULL,
                            k              = 5L,
                            min_train_size = 0.2,
                            cor_threshold  = 0.95,
+                           imputed_mask   = NULL,
                            verbose        = TRUE) {
 
   # -- Force k to integer ----------------------------------------------------
@@ -156,6 +178,21 @@ cross_validate <- function(scale_result   = NULL,
   if (k < 2L || k > nrow(train_data))
     rlang::abort(sprintf("`k` must be between 2 and nrow(train) = %d.", nrow(train_data)))
 
+  # -- Rows whose target was imputed (excluded from built-in metrics) ---------
+  target_imputed <- rep(FALSE, nrow(train_data))
+  if (!is.null(imputed_mask)) {
+    if (is.data.frame(imputed_mask) && nrow(imputed_mask) == nrow(train_data)) {
+      if (target_col %in% names(imputed_mask)) {
+        target_imputed <- as.logical(imputed_mask[[target_col]])
+        target_imputed[is.na(target_imputed)] <- FALSE
+      }
+    } else {
+      warning("`imputed_mask` ignored: it must be a data.frame with one row per training row.",
+              call. = FALSE)
+    }
+  }
+  fold_mask <- NULL   # filled below once the seed size is known
+
   # -- Split seed train vs fold region ------------------------------------
   n         <- nrow(train_data)
   seed_n    <- max(1L, floor(n * min_train_size))
@@ -169,7 +206,15 @@ cross_validate <- function(scale_result   = NULL,
       seed_n, n_fold, k
     ))
 
-  fold_id <- cut(seq_len(n_fold), breaks = k, labels = FALSE)
+  fold_id   <- cut(seq_len(n_fold), breaks = k, labels = FALSE)
+  fold_mask <- target_imputed[seq(seed_n + 1L, n)]
+
+  # Backtick-quote names so columns such as `Temp (C)` or `Water Level` work
+  # inside formulas.
+  .q <- function(x) paste0("`", x, "`")
+
+  # Rows of the current validation fold excluded from the metrics.
+  cur_val_exclude <- logical(0)
 
   # -- Track whether model is default ---------------------------------------
   is_default_model <- is.null(model_fn)
@@ -310,6 +355,12 @@ cross_validate <- function(scale_result   = NULL,
 
   # -- Shared metric computation ---------------------------------------------
   .fold_metrics <- function(preds, actuals) {
+    if (length(cur_val_exclude) == length(actuals) && any(cur_val_exclude)) {
+      preds   <- preds[!cur_val_exclude]
+      actuals <- actuals[!cur_val_exclude]
+    }
+    if (length(actuals) == 0)
+      return(c(RMSE = NA_real_, MAE = NA_real_, R2 = NA_real_))
     resid  <- actuals - preds
     ss_res <- sum(resid^2, na.rm = TRUE)
     ss_tot <- sum((actuals - mean(actuals, na.rm = TRUE))^2, na.rm = TRUE)
@@ -343,7 +394,7 @@ cross_validate <- function(scale_result   = NULL,
         p    <- .prep_predictors(train_fold, val_fold)
         train_fold <- p$train_fold; val_fold <- p$val_fold; predictors <- p$predictors
 
-        fmla <- stats::as.formula(paste(target_col, "~", paste(predictors, collapse = " + ")))
+        fmla <- stats::as.formula(paste(.q(target_col), "~", paste(.q(predictors), collapse = " + ")))
 
         tryCatch({
           fit   <- randomForest::randomForest(fmla, data = train_fold, ntree = rf_ntree)
@@ -366,7 +417,7 @@ cross_validate <- function(scale_result   = NULL,
         p    <- .prep_predictors(train_fold, val_fold)
         train_fold <- p$train_fold; val_fold <- p$val_fold; predictors <- p$predictors
 
-        fmla <- stats::as.formula(paste(target_col, "~", paste(predictors, collapse = " + ")))
+        fmla <- stats::as.formula(paste(.q(target_col), "~", paste(.q(predictors), collapse = " + ")))
 
         tryCatch({
           fit   <- rpart::rpart(fmla, data = train_fold, method = "anova", control = rpart::rpart.control(cp = dt_cp))
@@ -392,10 +443,10 @@ cross_validate <- function(scale_result   = NULL,
         # compare the others against.
         terms <- vapply(predictors, function(v) {
           col <- train_fold[[v]]
-          if (.is_qualitative(col)) sprintf("factor(%s)", v) else v
+          if (.is_qualitative(col)) sprintf("factor(%s)", .q(v)) else .q(v)
         }, character(1))
 
-        fmla <- stats::as.formula(paste(target_col, "~", paste(terms, collapse = " + ")))
+        fmla <- stats::as.formula(paste(.q(target_col), "~", paste(terms, collapse = " + ")))
 
         tryCatch({
           fit   <- stats::lm(fmla, data = train_fold)
@@ -412,7 +463,7 @@ cross_validate <- function(scale_result   = NULL,
   }
 
   if (verbose) {
-    .header(paste0("STEP : Walk-Forward Cross-Validation  (k = ", k, ")"))
+    .header(paste0("Walk-Forward Cross-Validation  (k = ", k, ")"))
     cat(sprintf("  Target : %s  |  Model: %s  |  Seed: %d rows (%.0f%%)  |  Folds: %d (~%d rows each)\n\n",
                 target_col, if (is_default_model) toupper(model_type) else "custom",
                 seed_n, min_train_size * 100, k, floor(n_fold / k)))
@@ -440,14 +491,31 @@ cross_validate <- function(scale_result   = NULL,
 
     fold_val <- fold_data[val_idx, , drop = FALSE]
 
+    cur_val_exclude <- fold_mask[val_idx]
+
+    # -- Persistence baseline (previous observation), original units ----------
+    actual_v  <- fold_val[[target_col]]
+    naive_m   <- c(RMSE_naive = NA_real_, MAE_naive = NA_real_)
+    if (is.numeric(actual_v) && is.numeric(fold_train[[target_col]])) {
+      naive_pred <- c(utils::tail(fold_train[[target_col]], 1),
+                      utils::head(actual_v, -1))
+      nres       <- (actual_v - naive_pred)[!cur_val_exclude]
+      if (length(nres) > 0 && any(!is.na(nres)))
+        naive_m <- c(RMSE_naive = sqrt(mean(nres^2, na.rm = TRUE)),
+                     MAE_naive  = mean(abs(nres),   na.rm = TRUE))
+    }
+
     # -- Re-fit scaler on fold_train, apply to fold_val --------------------
+    # The target is never rescaled, so error metrics stay in original units.
     if (!is.null(scale_method) && !is.null(scale_cols)) {
-      num_cols       <- intersect(scale_cols, names(fold_train))
-      fold_params    <- .fit_scaler(fold_train[, num_cols, drop = FALSE], scale_method)
-      fold_train[, num_cols] <- .apply_scaler(fold_train[, num_cols, drop = FALSE],
-                                              fold_params, scale_method)
-      fold_val[, num_cols]   <- .apply_scaler(fold_val[, num_cols, drop = FALSE],
-                                              fold_params, scale_method)
+      num_cols <- setdiff(intersect(scale_cols, names(fold_train)), target_col)
+      if (length(num_cols) > 0) {
+        fold_params    <- .fit_scaler(fold_train[, num_cols, drop = FALSE], scale_method)
+        fold_train[, num_cols] <- .apply_scaler(fold_train[, num_cols, drop = FALSE],
+                                                fold_params, scale_method)
+        fold_val[, num_cols]   <- .apply_scaler(fold_val[, num_cols, drop = FALSE],
+                                                fold_params, scale_method)
+      }
     }
 
     metrics <- tryCatch(
@@ -461,7 +529,8 @@ cross_validate <- function(scale_result   = NULL,
     fold_results[[i]] <- c(fold    = i,
                            n_train = nrow(fold_train),
                            n_val   = length(val_idx),
-                           metrics)
+                           metrics,
+                           as.list(naive_m))
 
     if (verbose) {
       m <- as.list(metrics)
@@ -526,11 +595,11 @@ cross_validate <- function(scale_result   = NULL,
     cat("\n")
     .subheader(paste0("Summary  (", k_evaluated, "/", k, " folds)"))
     cat("  mean = avg across folds  |  sd = consistency (lower = more stable)\n\n")
-    cat(sprintf("  %-8s  %-8s  %-8s  %-8s  %-8s\n", "metric", "mean", "sd", "min", "max"))
-    cat(sprintf("  %s\n", strrep("-", 46)))
+    cat(sprintf("  %-12s  %-8s  %-8s  %-8s  %-8s\n", "metric", "mean", "sd", "min", "max"))
+    cat(sprintf("  %s\n", strrep("-", 50)))
     for (i in seq_len(nrow(summary_df))) {
       r <- summary_df[i, ]
-      cat(sprintf("  %-8s  %-8s  %-8s  %-8s  %-8s\n",
+      cat(sprintf("  %-12s  %-8s  %-8s  %-8s  %-8s\n",
                   r$metric,
                   sprintf("%.4f", r$mean),
                   sprintf("%.4f", r$sd),

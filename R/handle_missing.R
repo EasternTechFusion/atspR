@@ -12,7 +12,9 @@
 #     of that one row are copied back;
 #   - because only one row at a time carries NA, every donor is a train row.
 #     No test row ever donates to another test row (no look-ahead / leakage).
-.impute_knn_train_fit <- function(test, train, k = 5L) {
+#   - `exclude` (normally the target column) is left out of the distance, so the
+#     response of a test row never influences how its features are imputed.
+.impute_knn_train_fit <- function(test, train, k = 5L, exclude = NULL) {
   if (!requireNamespace("VIM", quietly = TRUE)) {
     rlang::abort(
       "Package 'VIM' is required for KNN imputation. Install it with: install.packages('VIM')"
@@ -24,7 +26,8 @@
 
   for (i in na_rows) {
     stacked <- rbind(train, test[i, , drop = FALSE])
-    imputed <- as.data.frame(VIM::kNN(stacked, k = k, imp_var = FALSE))
+    imputed <- as.data.frame(VIM::kNN(stacked, k = k, imp_var = FALSE,
+                                      dist_var = .knn_dist_vars(stacked, exclude)))
     last    <- nrow(stacked)
 
     na_cols <- names(test)[vapply(test, function(x) is.na(x[i]), logical(1))]
@@ -43,7 +46,8 @@
 #              via .impute_knn_train_fit. No test row ever influences another
 #              test row.
 .impute_test_with_train_tail <- function(test, train, method = "linear",
-                                         knn_k = 5L, tail_n = 10L) {
+                                         knn_k = 5L, tail_n = 10L,
+                                         knn_exclude = NULL) {
   if (method == "linear") {
     tail_rows <- utils::tail(train, tail_n)
     combined  <- rbind(tail_rows, test)
@@ -58,21 +62,26 @@
 
   } else {
     # KNN: VIM::kNN with train rows as the only donors, test row-by-row
-    .impute_knn_train_fit(test, train, k = knn_k)
+    .impute_knn_train_fit(test, train, k = knn_k, exclude = knn_exclude)
   }
 }
 
 #' Handle Missing Values
 #'
 #' Automatically chooses between **imputation** and **row deletion** based on
-#' two criteria: dataset size (`n`) and overall missing rate.
+#' dataset size (`n`), the overall missing rate and the worst single column.
 #'
 #' Decision rules:
 #' \itemize{
 #'   \item `n <= 50`                      -> always impute (data too small to lose rows)
-#'   \item `n > 50` and `missing > 5%`   -> impute
-#'   \item `n > 50` and `missing <= 5%`  -> drop rows with NA
+#'   \item `n > 50` and overall `missing > 5%`   -> impute
+#'   \item `n > 50`, overall `<= 5%` but some column `> 5%` missing -> impute
+#'   \item otherwise                      -> drop rows with NA
 #' }
+#' For time series, row deletion breaks the regular time spacing that lags
+#' rely on, so prefer imputation (e.g. by making sure a column is above the
+#' threshold, or by calling [fill_time_gaps()] first, which inserts NA rows
+#' that then get imputed).
 #'
 #' When imputing, linear interpolation is the default;
 #' KNN imputation (`VIM::kNN`) is available as an alternative. The same
@@ -86,6 +95,15 @@
 #' @param method Character.  Imputation method:
 #'   `"linear"` (default) or `"knn"`.
 #' @param knn_k Integer.  Number of neighbours for KNN (default 5).
+#' @param causal Logical (default `FALSE`).  Only for `method = "linear"`.
+#'   `FALSE` interpolates between the previous and the **next** observed
+#'   value, which looks into the future. That is acceptable for descriptive
+#'   work but leaks future information into any later walk-forward
+#'   validation. `TRUE` uses last-observation-carried-forward only (the same
+#'   rule that [ts_preprocess()] applies to the test set); leading NAs have no
+#'   past value and are back-filled with the first observed value.
+#' @param target_col Character or `NULL`.  Response column; it is excluded from
+#'   the KNN distance so the target never influences how features are imputed.
 #' @param verbose Logical.  Print progress messages (default `TRUE`).
 #'
 #' @return An invisible list with elements:
@@ -110,6 +128,8 @@ handle_missing <- function(analysis_result = NULL,
                            data            = NULL,
                            method          = c("linear", "knn"),
                            knn_k           = 5L,
+                           causal          = FALSE,
+                           target_col      = NULL,
                            verbose         = TRUE) {
 
   method <- match.arg(method)
@@ -135,27 +155,15 @@ handle_missing <- function(analysis_result = NULL,
   n_rows <- nrow(raw_data)
 
   # -- Decision rule ---------------------------------------------------------
-  do_impute <- (n_rows <= 50) || (overall_pct > 0.05)
-
-  # -- Reason string for verbose output --------------------------------------
-  decision_reason <- if (n_rows <= 50) {
-    sprintf("n = %d <= 50 -> always impute regardless of missing rate", n_rows)
-  } else if (overall_pct > 0.05) {
-    sprintf("n = %d > 50 and missing = %.2f%% > 5%% -> impute",
-            n_rows, overall_pct * 100)
-  } else if (n_rows < 1000) {
-    sprintf("50 < n = %d < 1000 and missing = %.2f%% <= 5%% -> drop rows",
-            n_rows, overall_pct * 100)
-  } else {
-    sprintf("n = %d >= 1000 and missing = %.2f%% <= 5%% -> drop rows",
-            n_rows, overall_pct * 100)
-  }
+  decision        <- .should_impute(raw_data, overall_pct)
+  do_impute       <- decision$impute
+  decision_reason <- decision$reason
 
   # -- Branch: impute --------------------------------------------------------
   if (do_impute) {
 
     if (verbose) {
-      .header("STEP 5/9 : Handle Missing Values  [IMPUTE]")
+      .header("Handle Missing Values  [IMPUTE]")
       cat(sprintf("  Method  : %s  |  Missing: %.2f%%\n", toupper(method), overall_pct * 100))
       cat(sprintf("  Reason  : %s\n\n", decision_reason))
     }
@@ -164,9 +172,9 @@ handle_missing <- function(analysis_result = NULL,
     data_clean <- raw_data
 
     if (method == "linear") {
-      data_clean <- .impute_linear(data_clean, verbose)
+      data_clean <- .impute_linear(data_clean, verbose, causal = causal)
     } else {
-      data_clean <- .impute_knn(data_clean, knn_k, verbose)
+      data_clean <- .impute_knn(data_clean, knn_k, verbose, exclude = target_col)
     }
 
     imputed_mask <- as.data.frame(na_before & !is.na(data_clean))
@@ -210,7 +218,7 @@ handle_missing <- function(analysis_result = NULL,
     )
 
     if (verbose) {
-      .header("STEP 5/9 : Handle Missing Values  [DROP]")
+      .header("Handle Missing Values  [DROP]")
       cat(sprintf("  Missing : %.2f%%  |  Reason: %s\n\n", overall_pct * 100, decision_reason))
       cat(sprintf("  Rows before : %d  ->  after: %d  (-%d removed)\n\n",
                   rows_before, nrow(data_clean), n_dropped))
@@ -227,38 +235,41 @@ handle_missing <- function(analysis_result = NULL,
   ))
 }
 
-# -- Internal: linear interpolation (train only) -----------------------------
-# na.approx is safe here because this runs on train set only --
-# no future test values exist in this data.
-.impute_linear <- function(data, verbose = TRUE) {
+# -- Internal: linear imputation (train set) ---------------------------------
+# causal = FALSE : na.approx (uses the previous AND the next observation).
+#                  Fine for descriptive use; it looks into the future, so it
+#                  should not feed a walk-forward validation.
+# causal = TRUE  : last observation carried forward (past values only). Leading
+#                  NAs have no past, so they are back-filled with the first
+#                  observed value.
+.impute_linear <- function(data, verbose = TRUE, causal = FALSE) {
   num_cols <- .numeric_cols(data)
   for (col in names(data)) {
     if (any(is.na(data[[col]]))) {
-      if (col %in% num_cols) {
+      if (col %in% num_cols && !causal) {
         data[[col]] <- zoo::na.approx(data[[col]], na.rm = FALSE)
-        # Fill leading / trailing NAs with nearest valid value
-        data[[col]] <- zoo::na.locf(data[[col]], na.rm = FALSE)
-        data[[col]] <- zoo::na.locf(data[[col]], fromLast = TRUE, na.rm = FALSE)
-      } else {
-        data[[col]] <- zoo::na.locf(data[[col]], na.rm = FALSE)
-        data[[col]] <- zoo::na.locf(data[[col]], fromLast = TRUE, na.rm = FALSE)
       }
-      if (verbose) cat(sprintf("    [linear] imputed column: %s\n", col))
+      data[[col]] <- zoo::na.locf(data[[col]], na.rm = FALSE)
+      data[[col]] <- zoo::na.locf(data[[col]], fromLast = TRUE, na.rm = FALSE)
+      if (verbose) cat(sprintf("    [linear%s] imputed column: %s\n",
+                               if (causal) ", causal" else "", col))
     }
   }
   data
 }
 
-# -- Internal: KNN imputation (train only) -----------------------------------
-# VIM::kNN is used on train data only -- no leakage risk here.
+# -- Internal: KNN imputation (train set) ------------------------------------
+# VIM::kNN on the train set. Donors can be any train row (not time-aware);
+# `exclude` (the target) is kept out of the distance computation.
 # For imputing test data use .impute_knn_train_fit() instead.
-.impute_knn <- function(data, k = 5, verbose = TRUE) {
+.impute_knn <- function(data, k = 5, verbose = TRUE, exclude = NULL) {
   if (!requireNamespace("VIM", quietly = TRUE)) {
     rlang::abort(
       "Package 'VIM' is required for KNN imputation. Install it with: install.packages('VIM')"
     )
   }
   if (verbose) cat(sprintf("    [KNN] k = %d\n", k))
-  imputed <- VIM::kNN(data, k = k, imp_var = FALSE)
+  imputed <- VIM::kNN(data, k = k, imp_var = FALSE,
+                      dist_var = .knn_dist_vars(data, exclude))
   as.data.frame(imputed)
 }

@@ -45,6 +45,44 @@ utils::globalVariables(c("variable", "value", "index", "point_type"))
   sum(is.na(data[, val_cols, drop = FALSE])) / n_cells
 }
 
+# -- Decide between imputation and row deletion -------------------------------
+# Impute when ANY of these holds:
+#   * n <= 50 (too few rows to lose any)
+#   * overall missing rate over value columns > 5 %
+#   * at least one value column has > 5 % missing (a single sparse column
+#     would otherwise be "averaged away" in a wide table and cost many rows)
+# Otherwise (n > 50 and everything <= 5 %) rows with NA are dropped.
+.should_impute <- function(data, overall_pct, threshold = 0.05) {
+  n_rows   <- nrow(data)
+  val_cols <- setdiff(names(data), .time_cols(data))
+  col_pct  <- if (n_rows > 0 && length(val_cols) > 0)
+    vapply(data[val_cols], function(x) mean(is.na(x)), numeric(1)) else numeric(0)
+  worst    <- if (length(col_pct) > 0) max(col_pct) else 0
+
+  if (n_rows <= 50) {
+    list(impute = TRUE,
+         reason = sprintf("n = %d <= 50 -> always impute regardless of missing rate", n_rows))
+  } else if (overall_pct > threshold) {
+    list(impute = TRUE,
+         reason = sprintf("n = %d > 50 and missing = %.2f%% > 5%% -> impute",
+                          n_rows, overall_pct * 100))
+  } else if (worst > threshold) {
+    list(impute = TRUE,
+         reason = sprintf("overall missing = %.2f%% <= 5%% but column '%s' has %.2f%% > 5%% -> impute",
+                          overall_pct * 100, names(which.max(col_pct)), worst * 100))
+  } else {
+    list(impute = FALSE,
+         reason = sprintf("n = %d > 50 and missing = %.2f%% <= 5%% in every column -> drop rows",
+                          n_rows, overall_pct * 100))
+  }
+}
+
+# -- Columns used for KNN distances (never the target, never timestamps) -------
+.knn_dist_vars <- function(data, exclude = NULL) {
+  v <- setdiff(names(data), c(exclude, .time_cols(data)))
+  if (length(v) == 0) names(data) else v
+}
+
 # -- Select only numeric columns ---------------------------------------------
 .numeric_cols <- function(data) {
   names(Filter(is.numeric, data))

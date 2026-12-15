@@ -4,7 +4,14 @@
 \alias{scale_data}
 \title{Scale Numeric Features (Auto-Select Method)}
 \usage{
-scale_data(split_result, method = "auto", cols = NULL, verbose = TRUE)
+scale_data(
+  split_result,
+  method = "auto",
+  cols = NULL,
+  exclude_cols = NULL,
+  outlier_threshold = 0.05,
+  verbose = TRUE
+)
 }
 \arguments{
 \item{split_result}{The list returned by \code{\link[=split_data]{split_data()}}.}
@@ -14,6 +21,15 @@ scale_data(split_result, method = "auto", cols = NULL, verbose = TRUE)
 
 \item{cols}{Character vector. Names of numeric columns to scale.
 \code{NULL} (default) scales all numeric columns.}
+
+\item{exclude_cols}{Character vector. Columns that must \strong{not} be scaled,
+e.g. the response variable (so that model errors stay in original units),
+circular variables such as wind direction, or numeric codes / IDs.
+Default \code{NULL}. \code{\link[=ts_preprocess]{ts_preprocess()}} passes \code{target_col} here automatically.}
+
+\item{outlier_threshold}{Numeric in \verb{[0, 1)}. Used by \code{method = "auto"}:
+minimum share of outliers in a column before robust scaling is chosen.
+Default \code{0.05}.}
 
 \item{verbose}{Logical (default \code{TRUE}).}
 }
@@ -32,6 +48,7 @@ fold's scaling parameters).}
 \item{\code{method_reason}}{Why the method was selected (auto mode only).}
 \item{\code{outlier_ratio}}{Named numeric vector of outlier ratios per column.}
 \item{\code{cols}}{Character vector of scaled column names.}
+\item{\code{exclude_cols}}{Columns that were explicitly left unscaled.}
 }
 }
 \description{
@@ -39,19 +56,26 @@ Fits a scaler on the \strong{training} set and applies the same parameters
 to both train and test sets, preventing data leakage.
 }
 \details{
-When \code{method = "auto"} (default), the scaling method is chosen
-automatically based on per-column outlier detection (IQR method) and a
-normality test (Shapiro-Wilk):
+When \code{method = "auto"} (default), the scaling method is chosen from the
+\strong{training} data only, using the Tukey (IQR) outlier rule:
 \itemize{
-\item \strong{robust}  -- \emph{any} outlier found in any column (IQR fence)
-\item \strong{zscore}  -- no outliers + majority of columns approximately normal
-\item \strong{minmax}  -- no outliers + majority of columns not normal
+\item \strong{robust}  -- at least one column has more than
+\code{outlier_threshold} (default 5 percent) of its values outside the IQR fences
+\item \strong{zscore}  -- otherwise
 }
+No normality test is used (z-scoring does not require normality) and no
+random sampling is involved, so the choice is reproducible.
+
+Columns with zero spread are handled without collapsing the test set:
+for \code{"robust"} a zero IQR falls back to the standard deviation, and if the
+spread is still zero (or the range / SD for the other methods) the column
+is only centred, so values that vary in the test set stay visible. A warning
+lists such columns.
 }
 \section{Methods}{
 
 \describe{
-\item{\code{minmax}}{Scales each feature to \eqn{[0, 1]}.}
+\item{\code{minmax}}{Scales each feature to \eqn{[0, 1]} on the training set.}
 \item{\code{zscore}}{Standardises to zero mean and unit variance.}
 \item{\code{robust}}{Uses median and IQR, robust to outliers.}
 }
@@ -61,7 +85,7 @@ normality test (Shapiro-Wilk):
 data(airquality)
 clean <- airquality[complete.cases(airquality), ]
 sp    <- split_data(clean, verbose = FALSE)
-sc    <- scale_data(sp)
+sc    <- scale_data(sp, exclude_cols = "Ozone")
 sc$method
 sc$method_reason
 

@@ -28,7 +28,7 @@ test_that("handle_missing drops rows when missing < 5%", {
   expect_equal(sum(is.na(result$data_clean)), 0)
 })
 
-test_that("handle_missing imputes when missing >= 5%", {
+test_that("handle_missing imputes when missing > 5%", {
   # สร้างข้อมูลที่ missing มากกว่า 5%
   df <- data.frame(
     x = c(1, NA, 3, NA, 5, NA, 7, NA, 9, 10),
