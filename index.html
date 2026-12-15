@@ -126,11 +126,11 @@
         1. standardize_na()      Convert sentinel values to NA
         2. coerce_numeric()      Parse character columns to numeric
         3. split_data()          Temporal train/test split (BEFORE any imputation)
-        4. missing_analysis()    Summarise NAs on train; decide DROP or IMPUTE
-        5. handle_missing()      Impute train (causal LOCF by default; linear/KNN),
+        4. missing_analysis()    Summarise NAs on train decide DROP or IMPUTE
+        5. handle_missing()      Impute train (causal LOCF by default linear/KNN),
                                  forward-fill test from the end of train
         6. visualize_data()      Plots per variable vs time
-        7. scale_data()          MinMax / Z-score / Robust (auto); target not scaled
+        7. scale_data()          MinMax / Z-score / Robust (auto) target not scaled
         8. cross_validate()      Walk-forward CV (optional): lm / rf / dt
    │
    └─ ts_export()             Write all outputs to CSV</code></pre>
@@ -478,7 +478,7 @@
 </h2>
 <ul>
 <li>
-<strong>Leakage control.</strong> The split happens before imputation; the test set is filled with past values only; scalers are fitted on the training set and, in cross-validation, again on each fold’s training part.</li>
+<strong>Leakage control.</strong> The split happens before imputation the test set is filled with past values only scalers are fitted on the training set and, in cross-validation, again on each fold’s training part.</li>
 <li>
 <strong>Causal imputation (default).</strong> <code>ts_preprocess(causal_impute = TRUE)</code> fills the training set with last-observation-carried-forward so that no future value reaches a validation fold. <code>causal_impute = FALSE</code> interpolates linearly (looks ahead) and is only appropriate for descriptive work.</li>
 <li>
@@ -486,11 +486,11 @@
 <li>
 <strong>Baseline.</strong> Every CV fold also reports the persistence baseline (<code>RMSE_naive</code>, <code>MAE_naive</code>). A model that does not beat it adds nothing.</li>
 <li>
-<strong>What CV measures.</strong> One-step-ahead accuracy with real previous values; a longer forecast horizon will be worse. Rows whose target was imputed are excluded from the built-in metrics.</li>
+<strong>What CV measures.</strong> One-step-ahead accuracy with real previous values a longer forecast horizon will be worse. Rows whose target was imputed are excluded from the built-in metrics.</li>
 <li>
 <strong>Single series.</strong> Data are treated as one time-ordered series. Process several stations separately.</li>
 <li>
-<strong>Choose the target carefully.</strong> <code>VPD</code> in the examples is computed from temperature and humidity, so predicting it from them is almost deterministic; use a target that is not a function of the predictors for real evaluations.</li>
+<strong>Choose the target carefully.</strong> <code>VPD</code> in the examples is computed from temperature and humidity, so predicting it from them is almost deterministic use a target that is not a function of the predictors for real evaluations.</li>
 </ul>
 </div>
 <div class="section level2">
