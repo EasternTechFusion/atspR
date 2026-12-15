@@ -19,6 +19,7 @@ cross_validate(
   k = 5L,
   min_train_size = 0.2,
   cor_threshold = 0.95,
+  imputed_mask = NULL,
   verbose = TRUE
 )
 ```
@@ -129,6 +130,16 @@ cross_validate(
   absolute Pearson correlation is at or above `cor_threshold` are also
   treated as redundant.
 
+- imputed_mask:
+
+  Optional `data.frame` of logical flags with one row per training row
+  (e.g. `imputed_mask` from
+  [`handle_missing()`](https://easterntechfusion.github.io/atspR/reference/handle_missing.md)).
+  Validation rows whose **target** value was imputed are left out of the
+  metrics of the built-in models (an interpolated value is smooth and
+  easy to predict and would flatter the error). A custom `model_fn`
+  receives all rows and has to do its own filtering.
+
 - verbose:
 
   Logical (default `TRUE`).
@@ -167,6 +178,22 @@ An invisible list with elements:
 
 ## Details
 
+**What this validation measures.** The built-in models are evaluated as
+*one-step-ahead* predictors: lag features of a validation row use the
+real previous observations, and there is no gap between the training
+window and the validation fold. Errors therefore describe one-step-ahead
+accuracy and are optimistic for longer forecast horizons.
+
+**Units.** The target column is never rescaled inside the folds, so RMSE
+and MAE are in the original units of the target and comparable across
+folds. Features listed in `scale_result$cols` are re-scaled per fold
+using that fold's training part only.
+
+Besides the model metrics, every fold reports `RMSE_naive` and
+`MAE_naive` of the persistence baseline (predict "same as the previous
+observation"). A model that does not beat this baseline adds no
+information.
+
 A seed training set of size `min_train_size` is reserved from the start
 of the data before folding, guaranteeing every fold (including fold 1)
 has enough data to train on.
@@ -181,7 +208,7 @@ sc    <- scale_data(sp, verbose = FALSE)
 cv    <- cross_validate(sc, target_col = "Ozone", k = 5)
 #> 
 #> ============================================================
-#>   STEP : Walk-Forward Cross-Validation  (k = 5)
+#>   Walk-Forward Cross-Validation  (k = 5)
 #> ============================================================
 #> 
 #>   Target : Ozone  |  Model: LM  |  Seed: 17 rows (20%)  |  Folds: 5 (~14 rows each)
@@ -193,26 +220,31 @@ cv    <- cross_validate(sc, target_col = "Ozone", k = 5)
 #> 
 #>   Fold    n_train     n_val     RMSE      MAE       R2      
 #>   --------------------------------------------------------
-#>   1       17          15        2.1410    1.3313    0.0692  
-#>   2       32          14        1.7235    1.2914    -0.1023 
-#>   3       46          14        0.6952    0.5571    0.3811  
-#>   4       60          14        0.5380    0.4337    0.5408  
-#>   5       74          14        0.6793    0.3561    0.3935  
+#> Warning: prediction from rank-deficient fit; attr(*, "non-estim") has doubtful cases
+#>   1       17          15        25.6925   15.9761   0.0692  
+#>   2       32          14        38.7796   29.0576   -0.1023 
+#>   3       46          14        19.1186   15.3204   0.3811  
+#>   4       60          14        23.4033   18.8651   0.5408  
+#>   5       74          14        28.8688   15.1348   0.3935  
 #> 
 #> ------------------------------------------------------------
 #>   Summary  (5/5 folds)
 #> ------------------------------------------------------------
 #>   mean = avg across folds  |  sd = consistency (lower = more stable)
 #> 
-#>   metric    mean      sd        min       max     
-#>   ----------------------------------------------
-#>   RMSE      1.1554    0.7270    0.5380    2.1410  
-#>   MAE       0.7939    0.4780    0.3561    1.3313  
-#>   R2        0.2565    0.2641    -0.1023   0.5408  
+#>   metric        mean      sd        min       max     
+#>   --------------------------------------------------
+#>   RMSE          27.1726   7.3971    19.1186   38.7796 
+#>   MAE           18.8708   5.8888    15.1348   29.0576 
+#>   R2            0.2565    0.2641    -0.1023   0.5408  
+#>   RMSE_naive    41.8977   6.8134    32.8664   49.3370 
+#>   MAE_naive     31.5810   4.4570    24.3333   36.0000 
 #> 
 cv$summary
-#>   metric   mean     sd     min    max
-#> 1   RMSE 1.1554 0.7270  0.5380 2.1410
-#> 2    MAE 0.7939 0.4780  0.3561 1.3313
-#> 3     R2 0.2565 0.2641 -0.1023 0.5408
+#>       metric    mean     sd     min     max
+#> 1       RMSE 27.1726 7.3971 19.1186 38.7796
+#> 2        MAE 18.8708 5.8888 15.1348 29.0576
+#> 3         R2  0.2565 0.2641 -0.1023  0.5408
+#> 4 RMSE_naive 41.8977 6.8134 32.8664 49.3370
+#> 5  MAE_naive 31.5810 4.4570 24.3333 36.0000
 ```

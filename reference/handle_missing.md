@@ -1,7 +1,8 @@
 # Handle Missing Values
 
 Automatically chooses between **imputation** and **row deletion** based
-on two criteria: dataset size (`n`) and overall missing rate.
+on dataset size (`n`), the overall missing rate and the worst single
+column.
 
 ## Usage
 
@@ -11,6 +12,8 @@ handle_missing(
   data = NULL,
   method = c("linear", "knn"),
   knn_k = 5L,
+  causal = FALSE,
+  target_col = NULL,
   verbose = TRUE
 )
 ```
@@ -34,6 +37,22 @@ handle_missing(
 - knn_k:
 
   Integer. Number of neighbours for KNN (default 5).
+
+- causal:
+
+  Logical (default `FALSE`). Only for `method = "linear"`. `FALSE`
+  interpolates between the previous and the **next** observed value,
+  which looks into the future. That is acceptable for descriptive work
+  but leaks future information into any later walk-forward validation.
+  `TRUE` uses last-observation-carried-forward only (the same rule that
+  [`ts_preprocess()`](https://easterntechfusion.github.io/atspR/reference/ts_preprocess.md)
+  applies to the test set); leading NAs have no past value and are
+  back-filled with the first observed value.
+
+- target_col:
+
+  Character or `NULL`. Response column; it is excluded from the KNN
+  distance so the target never influences how features are imputed.
 
 - verbose:
 
@@ -74,9 +93,17 @@ Decision rules:
 
 - `n <= 50` -\> always impute (data too small to lose rows)
 
-- `n > 50` and `missing > 5%` -\> impute
+- `n > 50` and overall `missing > 5%` -\> impute
 
-- `n > 50` and `missing <= 5%` -\> drop rows with NA
+- `n > 50`, overall `<= 5%` but some column `> 5%` missing -\> impute
+
+- otherwise -\> drop rows with NA
+
+For time series, row deletion breaks the regular time spacing that lags
+rely on, so prefer imputation (e.g. by making sure a column is above the
+threshold, or by calling
+[`fill_time_gaps()`](https://easterntechfusion.github.io/atspR/reference/fill_time_gaps.md)
+first, which inserts NA rows that then get imputed).
 
 When imputing, linear interpolation is the default; KNN imputation
 ([`VIM::kNN`](https://rdrr.io/pkg/VIM/man/kNN.html)) is available as an
@@ -94,12 +121,12 @@ data(airquality)
 ana  <- missing_analysis(airquality, plot = FALSE)
 #> 
 #> ============================================================
-#>   STEP 3/7 : Missing Value Analysis
+#>   Missing Value Analysis
 #> ============================================================
 #> 
 #>   Rows    : 153  |  Value cols: 6  |  Total cells: 918  (datetime excluded)
 #>   Missing : 4.79%  (44 cells)  |  2 / 6 cols affected
-#>   Action  : DROP  -- missing = 4.79% <= 5% threshold, safe to remove rows
+#>   Action  : IMPUTE  -- overall missing = 4.79% <= 5% but column 'Ozone' has 24.18% > 5% -> impute
 #> 
 #> ------------------------------------------------------------
 #>   Missing per column
@@ -111,13 +138,22 @@ ana  <- missing_analysis(airquality, plot = FALSE)
 clean <- handle_missing(ana)
 #> 
 #> ============================================================
-#>   STEP 5/9 : Handle Missing Values  [DROP]
+#>   Handle Missing Values  [IMPUTE]
 #> ============================================================
 #> 
-#>   Missing : 4.79%  |  Reason: 50 < n = 153 < 1000 and missing = 4.79% <= 5% -> drop rows
+#>   Method  : LINEAR  |  Missing: 4.79%
+#>   Reason  : overall missing = 4.79% <= 5% but column 'Ozone' has 24.18% > 5% -> impute
 #> 
-#>   Rows before : 153  ->  after: 111  (-42 removed)
+#>     [linear] imputed column: Ozone
+#>     [linear] imputed column: Solar.R
+#> ------------------------------------------------------------
+#>   Imputation result
+#> ------------------------------------------------------------
+#>   Cells filled : 44
+#>   column imputed
+#>    Ozone      37
+#>  Solar.R       7
 #> 
 clean$report
-#> [1] "Action: ROW DELETION  |  Removed 42 rows  |  50 < n = 153 < 1000 and missing = 4.79% <= 5% -> drop rows"
+#> [1] "Action: IMPUTATION (linear)  |  44 cells imputed  |  overall missing = 4.79% <= 5% but column 'Ozone' has 24.18% > 5% -> impute"
 ```

@@ -63,12 +63,12 @@ data(airquality)
 result <- missing_analysis(airquality)
 #> 
 #> ============================================================
-#>   STEP 3/7 : Missing Value Analysis
+#>   Missing Value Analysis
 #> ============================================================
 #> 
 #>   Rows    : 153  |  Value cols: 6  |  Total cells: 918  (datetime excluded)
 #>   Missing : 4.79%  (44 cells)  |  2 / 6 cols affected
-#>   Action  : DROP  -- missing = 4.79% <= 5% threshold, safe to remove rows
+#>   Action  : IMPUTE  -- overall missing = 4.79% <= 5% but column 'Ozone' has 24.18% > 5% -> impute
 #> 
 #> ------------------------------------------------------------
 #>   Missing per column

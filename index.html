@@ -10,8 +10,8 @@
 <script src="deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="deps/headroom-0.11.0/headroom.min.js"></script><script src="deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="deps/search-1.0.0/fuse.min.js"></script><script src="deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="pkgdown.js"></script><meta property="og:title" content="Automated Time-Series Preprocessing in R">
-<meta name="description" content="An automated preprocessing pipeline for time-series and tabular data. Provides tools for standardising missing indicators, coercing column types, filling temporal gaps, imputing missing values (linear interpolation and KNN fitted on training data only), leakage-free temporal train/test splitting, feature scaling (Min-Max, Z-score, Robust with automatic method selection), k-fold cross-validation, and rich visual diagnostics. All pipeline steps are designed to prevent data leakage between training and test sets.">
-<meta property="og:description" content="An automated preprocessing pipeline for time-series and tabular data. Provides tools for standardising missing indicators, coercing column types, filling temporal gaps, imputing missing values (linear interpolation and KNN fitted on training data only), leakage-free temporal train/test splitting, feature scaling (Min-Max, Z-score, Robust with automatic method selection), k-fold cross-validation, and rich visual diagnostics. All pipeline steps are designed to prevent data leakage between training and test sets.">
+<meta name="description" content="An automated preprocessing pipeline for time-series and tabular data. Provides tools for standardising missing indicators, coercing column types, filling temporal gaps, imputing missing values (linear interpolation and KNN fitted on training data only), leakage-free temporal train/test splitting, feature scaling (Min-Max, Z-score, Robust with automatic method selection), walk-forward cross-validation, and rich visual diagnostics. All pipeline steps are designed to prevent data leakage between training and test sets.">
+<meta property="og:description" content="An automated preprocessing pipeline for time-series and tabular data. Provides tools for standardising missing indicators, coercing column types, filling temporal gaps, imputing missing values (linear interpolation and KNN fitted on training data only), leakage-free temporal train/test splitting, feature scaling (Min-Max, Z-score, Robust with automatic method selection), walk-forward cross-validation, and rich visual diagnostics. All pipeline steps are designed to prevent data leakage between training and test sets.">
 </head>
 <body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
@@ -21,7 +21,7 @@
 
     <a class="navbar-brand me-2" href="index.html">atspR</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.1.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -42,7 +42,7 @@
 <li class="nav-item"><form class="form-inline" role="search">
  <input class="form-control" type="search" name="search-input" id="search-input" autocomplete="off" aria-label="Search site" placeholder="Search for" data-search-index="search.json">
 </form></li>
-<li class="nav-item"><a class="external-link nav-link" href="https://github.com/example/Automated-Time-Series-Preprocessing-in-R/" aria-label="GitHub"><span class="fa fab fa-github fa-lg"></span></a></li>
+<li class="nav-item"><a class="external-link nav-link" href="https://github.com/EasternTechFusion/atspR/" aria-label="GitHub"><span class="fa fab fa-github fa-lg"></span></a></li>
       </ul>
 </div>
 
@@ -51,7 +51,7 @@
 </nav><div class="container template-home">
 <div class="row">
   <main id="main" class="col-md-9"><div class="section level1">
-<div class="page-header"><h1 id="atspr-">atspR <img src="reference/figures/logo.png" align="right" height="139" alt=""><a class="anchor" aria-label="anchor" href="#atspr-"></a>
+<div class="page-header"><h1 id="atspr">atspR<a class="anchor" aria-label="anchor" href="#atspr"></a>
 </h1></div>
 <blockquote>
 <p><strong>Automated Time-Series Preprocessing in R</strong></p>
@@ -98,12 +98,12 @@
 </tr>
 <tr>
 <td>Multi-package workflow, easy to sequence incorrectly</td>
-<td>Single function <code><a href="reference/ts_preprocess.html">ts_preprocess()</a></code> runs all 8 steps in order</td>
+<td>Single function <code><a href="reference/ts_preprocess.html">ts_preprocess()</a></code> runs all steps in order</td>
 </tr>
 <tr>
 <td>One-size-fits-all model choice</td>
 <td>
-<code><a href="reference/cross_validate.html">cross_validate()</a></code> supports multiple model types (<strong>Linear Regression (lm) / Generalized Additive Model (gam) / Random Forest (rf)/ Decision Tree (dt)</strong>)</td>
+<code><a href="reference/cross_validate.html">cross_validate()</a></code> supports multiple model types (<strong>Linear Regression (lm) / Random Forest (rf) / Decision Tree (dt)</strong>)</td>
 </tr>
 <tr>
 <td>Error messages with no guidance</td>
@@ -119,22 +119,21 @@
 </h2>
 <pre><code>Raw data
    │
-   ├─ (Stage 1) combine_datetime()      Merge date + time columns → POSIXct (optional)
-   ├─ (Stage 2) fill_time_gaps()        Insert placeholder rows for missing timestamps
+   ├─ combine_datetime()      Merge date + time columns → POSIXct (optional)
+   ├─ fill_time_gaps()        Insert placeholder rows for missing timestamps (optional)
    │
-   └─ ts_preprocess()                   ────────────────── 8 steps ──────────────────────────────
-   │    (Stage 3) standardize_na()      Convert sentinel values to NA
-   │    (Stage 4) coerce_numeric()      Parse character columns to numeric
-   │    (Stage 5) split_data()          Temporal train/test split
-   │    (Stage 6) missing_analysis()    Summarise NAs; decide DROP or IMPUTE
-   │    (Stage 7) handle_missing()      Drop rows or interpolate (linear/KNN)
-   │    (Stage 8) visualize_data()      Scatter plots per variable vs time
-   │    (Stage 9) scale_data()          MinMax / Z-score / Robust (auto)
-   │    (Stage 10) cross_validate()     Walk-forward k-fold CV (optional) — choose one :
-   |                                    Linear Regression (lm)/ Generalized Additive Model (gam)/
-   │                                    Random Forest (rf)/ Decision Tree (dt)
+   └─ ts_preprocess()         runs steps 1–8 below in order
+        1. standardize_na()      Convert sentinel values to NA
+        2. coerce_numeric()      Parse character columns to numeric
+        3. split_data()          Temporal train/test split (BEFORE any imputation)
+        4. missing_analysis()    Summarise NAs on train; decide DROP or IMPUTE
+        5. handle_missing()      Impute train (causal LOCF by default; linear/KNN),
+                                 forward-fill test from the end of train
+        6. visualize_data()      Plots per variable vs time
+        7. scale_data()          MinMax / Z-score / Robust (auto); target not scaled
+        8. cross_validate()      Walk-forward CV (optional): lm / rf / dt
    │
-   └─ ts_export()                       Write all outputs to CSV</code></pre>
+   └─ ts_export()             Write all outputs to CSV</code></pre>
 <hr>
 </div>
 <div class="section level2">
@@ -203,9 +202,9 @@
 <p>This dataset has only one variable (<code>WaterLevel</code>), so <code><a href="reference/ts_preprocess.html">ts_preprocess()</a></code> runs in univariate mode — no exogenous features are used.</p>
 </blockquote>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/example/Automated-Time-Series-Preprocessing-in-R" class="external-link">atspR</a></span><span class="op">)</span></span>
+<code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/EasternTechFusion/atspR" class="external-link">atspR</a></span><span class="op">)</span></span>
 <span></span>
-<span><span class="va">df</span><span class="op">$</span><span class="va">datetime</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/as.POSIXlt.html" class="external-link">as.POSIXct</a></span><span class="op">(</span><span class="va">df</span><span class="op">$</span><span class="va">datetime</span>, </span>
+<span><span class="va">df</span><span class="op">$</span><span class="va">DateTime</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/as.POSIXlt.html" class="external-link">as.POSIXct</a></span><span class="op">(</span><span class="va">df</span><span class="op">$</span><span class="va">DateTime</span>,</span>
 <span>                          format <span class="op">=</span> <span class="st">"%Y-%m-%d %H:%M:%S"</span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">gap</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/fill_time_gaps.html">fill_time_gaps</a></span><span class="op">(</span><span class="va">df</span>,</span>
@@ -296,7 +295,7 @@
 <p>Hour 10:00 is missing entirely — <code><a href="reference/fill_time_gaps.html">fill_time_gaps()</a></code> will insert it as a row of <code>NA</code>.</p>
 </blockquote>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/example/Automated-Time-Series-Preprocessing-in-R" class="external-link">atspR</a></span><span class="op">)</span></span>
+<code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/EasternTechFusion/atspR" class="external-link">atspR</a></span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">df</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/combine_datetime.html">combine_datetime</a></span><span class="op">(</span><span class="va">my_data</span>,</span>
 <span>                       date_col  <span class="op">=</span> <span class="st">"Date"</span>,</span>
@@ -380,7 +379,7 @@
 <p>Hour 10:00 is missing entirely — <code><a href="reference/fill_time_gaps.html">fill_time_gaps()</a></code> will insert it as a row of <code>NA</code>.</p>
 </blockquote>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/example/Automated-Time-Series-Preprocessing-in-R" class="external-link">atspR</a></span><span class="op">)</span></span>
+<code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/EasternTechFusion/atspR" class="external-link">atspR</a></span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">df</span><span class="op">$</span><span class="va">datetime</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/as.POSIXlt.html" class="external-link">as.POSIXct</a></span><span class="op">(</span><span class="va">df</span><span class="op">$</span><span class="va">datetime</span>, </span>
 <span>                          format <span class="op">=</span> <span class="st">"%Y-%m-%d %H:%M:%S"</span><span class="op">)</span></span>
@@ -461,7 +460,7 @@
 <p>2024-01-03 is missing entirely — <code><a href="reference/fill_time_gaps.html">fill_time_gaps()</a></code> will insert it as a row of <code>NA</code>.</p>
 </blockquote>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/example/Automated-Time-Series-Preprocessing-in-R" class="external-link">atspR</a></span><span class="op">)</span></span>
+<code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://github.com/EasternTechFusion/atspR" class="external-link">atspR</a></span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">gap</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/fill_time_gaps.html">fill_time_gaps</a></span><span class="op">(</span><span class="va">df</span>, </span>
 <span>                      time_col <span class="op">=</span> <span class="st">"date"</span>, </span>
@@ -475,9 +474,30 @@
 </div>
 </div>
 <div class="section level2">
+<h2 id="notes-on-validity">Notes on validity<a class="anchor" aria-label="anchor" href="#notes-on-validity"></a>
+</h2>
+<ul>
+<li>
+<strong>Leakage control.</strong> The split happens before imputation; the test set is filled with past values only; scalers are fitted on the training set and, in cross-validation, again on each fold’s training part.</li>
+<li>
+<strong>Causal imputation (default).</strong> <code>ts_preprocess(causal_impute = TRUE)</code> fills the training set with last-observation-carried-forward so that no future value reaches a validation fold. <code>causal_impute = FALSE</code> interpolates linearly (looks ahead) and is only appropriate for descriptive work.</li>
+<li>
+<strong>Target in original units.</strong> <code><a href="reference/ts_preprocess.html">ts_preprocess()</a></code> does not scale <code>target_col</code>, so CV RMSE/MAE are in the units of the target and comparable across folds. Use <code>scale_data(exclude_cols = ...)</code> for other columns that must stay as they are (e.g. wind direction in degrees, numeric codes).</li>
+<li>
+<strong>Baseline.</strong> Every CV fold also reports the persistence baseline (<code>RMSE_naive</code>, <code>MAE_naive</code>). A model that does not beat it adds nothing.</li>
+<li>
+<strong>What CV measures.</strong> One-step-ahead accuracy with real previous values; a longer forecast horizon will be worse. Rows whose target was imputed are excluded from the built-in metrics.</li>
+<li>
+<strong>Single series.</strong> Data are treated as one time-ordered series. Process several stations separately.</li>
+<li>
+<strong>Choose the target carefully.</strong> <code>VPD</code> in the examples is computed from temperature and humidity, so predicting it from them is almost deterministic; use a target that is not a function of the predictors for real evaluations.</li>
+</ul>
+</div>
+<div class="section level2">
 <h2 id="export-results">Export Results<a class="anchor" aria-label="anchor" href="#export-results"></a>
 </h2>
-<div class="sourceCode" id="cb7"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a><span class="fu">ts_export</span>(result, <span class="at">dir =</span> <span class="st">"C:\Users\user</span><span class="sc">\"</span><span class="st">, prefix = "</span>data<span class="st">")</span></span></code></pre></div>
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="reference/ts_export.html">ts_export</a></span><span class="op">(</span><span class="va">result</span>, dir <span class="op">=</span> <span class="st">"C:/Users/user/"</span>, prefix <span class="op">=</span> <span class="st">"data"</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="cross-validation">Cross-Validation<a class="anchor" aria-label="anchor" href="#cross-validation"></a>
@@ -495,20 +515,20 @@ Fold 3: train = seed + fold1+2    → val = fold3
 <h2 id="citation">Citation<a class="anchor" aria-label="anchor" href="#citation"></a>
 </h2>
 <pre><code>Sueppong Mueanchamnong and Pattharaporn Thongnim (2026). atspR: Automated Time-Series Preprocessing in R.
-R package version 1.1.0
+R package version 1.2.0
 https://github.com/EasternTechFusion/atspR</code></pre>
 </div>
 <div class="section level2">
 <h2 id="license">License<a class="anchor" aria-label="anchor" href="#license"></a>
 </h2>
-<p>MIT © 2024</p>
+<p>MIT © 2026</p>
 </div>
 </div>
   </main><aside class="col-md-3"><div class="links">
 <h2 data-toc-skip>Links</h2>
 <ul class="list-unstyled">
-<li><a href="https://github.com/example/Automated-Time-Series-Preprocessing-in-R/" class="external-link">Browse source code</a></li>
-<li><a href="https://github.com/example/Automated-Time-Series-Preprocessing-in-R/issues" class="external-link">Report a bug</a></li>
+<li><a href="https://github.com/EasternTechFusion/atspR/" class="external-link">Browse source code</a></li>
+<li><a href="https://github.com/EasternTechFusion/atspR/issues" class="external-link">Report a bug</a></li>
 </ul>
 </div>
 

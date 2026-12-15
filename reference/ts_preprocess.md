@@ -1,6 +1,6 @@
 # Run the Full Preprocessing Pipeline
 
-Executes all pipeline steps in order:
+Executes the pipeline steps in order:
 
 1.  [`standardize_na()`](https://easterntechfusion.github.io/atspR/reference/standardize_na.md) -
     convert custom missing indicators to NA
@@ -8,26 +8,29 @@ Executes all pipeline steps in order:
 2.  [`coerce_numeric()`](https://easterntechfusion.github.io/atspR/reference/coerce_numeric.md) -
     auto-convert character cols to numeric
 
-3.  [`fill_time_gaps()`](https://easterntechfusion.github.io/atspR/reference/fill_time_gaps.md) -
-    insert missing timestamps (optional)
-
-4.  [`split_data()`](https://easterntechfusion.github.io/atspR/reference/split_data.md) -
+3.  [`split_data()`](https://easterntechfusion.github.io/atspR/reference/split_data.md) -
     temporal train/test split (before imputation)
 
-5.  [`missing_analysis()`](https://easterntechfusion.github.io/atspR/reference/missing_analysis.md) -
+4.  [`missing_analysis()`](https://easterntechfusion.github.io/atspR/reference/missing_analysis.md) -
     assess missing values on train only
 
-6.  [`handle_missing()`](https://easterntechfusion.github.io/atspR/reference/handle_missing.md) -
+5.  [`handle_missing()`](https://easterntechfusion.github.io/atspR/reference/handle_missing.md) -
     impute/drop train; forward-fill test from train tail
 
-7.  [`visualize_data()`](https://easterntechfusion.github.io/atspR/reference/visualize_data.md) -
+6.  [`visualize_data()`](https://easterntechfusion.github.io/atspR/reference/visualize_data.md) -
     scatter plots per variable vs index
 
-8.  [`scale_data()`](https://easterntechfusion.github.io/atspR/reference/scale_data.md) -
-    feature scaling (fit on train only)
+7.  [`scale_data()`](https://easterntechfusion.github.io/atspR/reference/scale_data.md) -
+    feature scaling (fit on train only; the target column is not scaled)
 
-9.  [`cross_validate()`](https://easterntechfusion.github.io/atspR/reference/cross_validate.md) -
-    k-fold CV on training set (optional)
+8.  [`cross_validate()`](https://easterntechfusion.github.io/atspR/reference/cross_validate.md) -
+    walk-forward CV on the training set (optional)
+
+[`combine_datetime()`](https://easterntechfusion.github.io/atspR/reference/combine_datetime.md)
+and
+[`fill_time_gaps()`](https://easterntechfusion.github.io/atspR/reference/fill_time_gaps.md)
+are **not** called here; run them beforehand and pass the result as
+`data`.
 
 ## Usage
 
@@ -40,6 +43,7 @@ ts_preprocess(
   train_ratio = 0.8,
   impute_method = "linear",
   impute_tail_n = 10L,
+  causal_impute = TRUE,
   scale_method = "auto",
   target_col = NULL,
   k_folds = 5L,
@@ -91,6 +95,17 @@ ts_preprocess(
   placed in front of the test set before it is forward-filled, so NA
   values at the start of the test set are filled from the end of the
   training set rather than left empty. Ignored for `"knn"`.
+
+- causal_impute:
+
+  Logical (default `TRUE`). Only for `impute_method = "linear"`. `TRUE`
+  fills the training set with last-observation-carried-forward, i.e.
+  with past values only (the same rule as for the test set), so that no
+  future value leaks into the walk-forward validation. `FALSE`
+  interpolates between the previous and the next observation (see
+  [`handle_missing()`](https://easterntechfusion.github.io/atspR/reference/handle_missing.md)).
+  Leading NAs are back-filled with the first observed value in either
+  case.
 
 - scale_method:
 
@@ -152,7 +167,7 @@ An invisible list with elements:
 
 - `data_clean`:
 
-  Cleaned data.frame.
+  Cleaned (unscaled) train and test sets stacked in time order.
 
 - `train`:
 
@@ -161,6 +176,16 @@ An invisible list with elements:
 - `test`:
 
   Unscaled test set.
+
+- `train_idx`, `test_idx`:
+
+  Row positions (in `data` after steps 1-2) of the rows kept in `train`
+  / `test`; rows removed by deletion are absent.
+
+- `imputed_mask`:
+
+  Logical data.frame marking imputed cells of `train` (`NULL` when rows
+  were deleted instead).
 
 - `train_scaled`:
 
@@ -207,6 +232,12 @@ An invisible list with elements:
 
   Before/after imputation sample, or NULL.
 
+## Details
+
+The data are assumed to be a single, time-ordered series (one row per
+time step). Panel data with several stations need to be processed per
+station.
+
 ## Examples
 
 ``` r
@@ -238,7 +269,7 @@ result <- ts_preprocess(
 #>         Train: 122 rows (80%)  |  Test: 31 rows (20%)
 #> 
 #>   [4/8] Missing Value Analysis  (train only)
-#>         5.87%  |  2 / 6 cols  |  IMPUTE (LINEAR)  -- missing = 5.87% > 5% threshold
+#>         5.87%  |  2 / 6 cols  |  IMPUTE (LINEAR)  -- n = 122 > 50 and missing = 5.87% > 5% -> impute
 #> 
 #>   [5/8] Handle Missing Values  (train)
 #>         43 cells imputed  [Ozone:36  Solar.R:7]
@@ -262,8 +293,8 @@ head(result$train_scaled)
 #> 2 0.20958084 0.3394495 0.3315789 0.3902439     0 0.03333333
 #> 3 0.06586826 0.4342508 0.5736842 0.4390244     0 0.06666667
 #> 4 0.10179641 0.9357798 0.5157895 0.1463415     0 0.10000000
-#> 5 0.13173653 0.9215087 0.6631579 0.0000000     0 0.13333333
-#> 6 0.16167665 0.9072375 0.6947368 0.2439024     0 0.16666667
+#> 5 0.10179641 0.9357798 0.6631579 0.0000000     0 0.13333333
+#> 6 0.16167665 0.9357798 0.6947368 0.2439024     0 0.16666667
 
 # With custom NA indicators
 result <- ts_preprocess(
@@ -292,7 +323,7 @@ result <- ts_preprocess(
 #>         Train: 122 rows (80%)  |  Test: 31 rows (20%)
 #> 
 #>   [4/8] Missing Value Analysis  (train only)
-#>         5.87%  |  2 / 6 cols  |  IMPUTE (LINEAR)  -- missing = 5.87% > 5% threshold
+#>         5.87%  |  2 / 6 cols  |  IMPUTE (LINEAR)  -- n = 122 > 50 and missing = 5.87% > 5% -> impute
 #> 
 #>   [5/8] Handle Missing Values  (train)
 #>         43 cells imputed  [Ozone:36  Solar.R:7]

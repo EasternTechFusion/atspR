@@ -1,4 +1,4 @@
-# atspR ![](reference/figures/logo.png)
+# atspR
 
 > **Automated Time-Series Preprocessing in R**
 
@@ -23,8 +23,8 @@ sequencing of steps.
 | Random split invalidates time-series models | **Temporal split** — train always precedes test chronologically |
 | Irregular sensor timestamps break time-series assumptions | [`fill_time_gaps()`](https://easterntechfusion.github.io/atspR/reference/fill_time_gaps.md) snaps data onto a **regular time grid**, flagging missing points as `NA` |
 | Silent NA removal with no record | Full report of what was dropped or imputed, and why |
-| Multi-package workflow, easy to sequence incorrectly | Single function [`ts_preprocess()`](https://easterntechfusion.github.io/atspR/reference/ts_preprocess.md) runs all 8 steps in order |
-| One-size-fits-all model choice | [`cross_validate()`](https://easterntechfusion.github.io/atspR/reference/cross_validate.md) supports multiple model types (**Linear Regression (lm) / Generalized Additive Model (gam) / Random Forest (rf)/ Decision Tree (dt)**) |
+| Multi-package workflow, easy to sequence incorrectly | Single function [`ts_preprocess()`](https://easterntechfusion.github.io/atspR/reference/ts_preprocess.md) runs all steps in order |
+| One-size-fits-all model choice | [`cross_validate()`](https://easterntechfusion.github.io/atspR/reference/cross_validate.md) supports multiple model types (**Linear Regression (lm) / Random Forest (rf) / Decision Tree (dt)**) |
 | Error messages with no guidance | Every automated decision explained in plain-language output |
 
 ------------------------------------------------------------------------
@@ -33,22 +33,21 @@ sequencing of steps.
 
     Raw data
        │
-       ├─ (Stage 1) combine_datetime()      Merge date + time columns → POSIXct (optional)
-       ├─ (Stage 2) fill_time_gaps()        Insert placeholder rows for missing timestamps
+       ├─ combine_datetime()      Merge date + time columns → POSIXct (optional)
+       ├─ fill_time_gaps()        Insert placeholder rows for missing timestamps (optional)
        │
-       └─ ts_preprocess()                   ────────────────── 8 steps ──────────────────────────────
-       │    (Stage 3) standardize_na()      Convert sentinel values to NA
-       │    (Stage 4) coerce_numeric()      Parse character columns to numeric
-       │    (Stage 5) split_data()          Temporal train/test split
-       │    (Stage 6) missing_analysis()    Summarise NAs; decide DROP or IMPUTE
-       │    (Stage 7) handle_missing()      Drop rows or interpolate (linear/KNN)
-       │    (Stage 8) visualize_data()      Scatter plots per variable vs time
-       │    (Stage 9) scale_data()          MinMax / Z-score / Robust (auto)
-       │    (Stage 10) cross_validate()     Walk-forward k-fold CV (optional) — choose one :
-       |                                    Linear Regression (lm)/ Generalized Additive Model (gam)/
-       │                                    Random Forest (rf)/ Decision Tree (dt)
+       └─ ts_preprocess()         runs steps 1–8 below in order
+            1. standardize_na()      Convert sentinel values to NA
+            2. coerce_numeric()      Parse character columns to numeric
+            3. split_data()          Temporal train/test split (BEFORE any imputation)
+            4. missing_analysis()    Summarise NAs on train; decide DROP or IMPUTE
+            5. handle_missing()      Impute train (causal LOCF by default; linear/KNN),
+                                     forward-fill test from the end of train
+            6. visualize_data()      Plots per variable vs time
+            7. scale_data()          MinMax / Z-score / Robust (auto); target not scaled
+            8. cross_validate()      Walk-forward CV (optional): lm / rf / dt
        │
-       └─ ts_export()                       Write all outputs to CSV
+       └─ ts_export()             Write all outputs to CSV
 
 ------------------------------------------------------------------------
 
@@ -96,7 +95,7 @@ devtools::install_github("EasternTechFusion/atspR")
 
 library(atspR)
 
-df$datetime <- as.POSIXct(df$datetime, 
+df$DateTime <- as.POSIXct(df$DateTime,
                           format = "%Y-%m-%d %H:%M:%S")
 
 gap <- fill_time_gaps(df,
@@ -214,10 +213,40 @@ result <- ts_preprocess(data         = gap$data,
                         k_folds      = 5)
 ```
 
+## Notes on validity
+
+- **Leakage control.** The split happens before imputation; the test set
+  is filled with past values only; scalers are fitted on the training
+  set and, in cross-validation, again on each fold’s training part.
+- **Causal imputation (default).** `ts_preprocess(causal_impute = TRUE)`
+  fills the training set with last-observation-carried-forward so that
+  no future value reaches a validation fold. `causal_impute = FALSE`
+  interpolates linearly (looks ahead) and is only appropriate for
+  descriptive work.
+- **Target in original units.**
+  [`ts_preprocess()`](https://easterntechfusion.github.io/atspR/reference/ts_preprocess.md)
+  does not scale `target_col`, so CV RMSE/MAE are in the units of the
+  target and comparable across folds. Use
+  `scale_data(exclude_cols = ...)` for other columns that must stay as
+  they are (e.g. wind direction in degrees, numeric codes).
+- **Baseline.** Every CV fold also reports the persistence baseline
+  (`RMSE_naive`, `MAE_naive`). A model that does not beat it adds
+  nothing.
+- **What CV measures.** One-step-ahead accuracy with real previous
+  values; a longer forecast horizon will be worse. Rows whose target was
+  imputed are excluded from the built-in metrics.
+- **Single series.** Data are treated as one time-ordered series.
+  Process several stations separately.
+- **Choose the target carefully.** `VPD` in the examples is computed
+  from temperature and humidity, so predicting it from them is almost
+  deterministic; use a target that is not a function of the predictors
+  for real evaluations.
+
 ## Export Results
 
 ``` r
-ts_export(result, dir = "C:\Users\user\", prefix = "data")
+
+ts_export(result, dir = "C:/Users/user/", prefix = "data")
 ```
 
 ## Cross-Validation
@@ -237,9 +266,9 @@ data, so no future information leaks into training.
 ## Citation
 
     Sueppong Mueanchamnong and Pattharaporn Thongnim (2026). atspR: Automated Time-Series Preprocessing in R.
-    R package version 1.1.0
+    R package version 1.2.0
     https://github.com/EasternTechFusion/atspR
 
 ## License
 
-MIT © 2024
+MIT © 2026

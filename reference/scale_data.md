@@ -6,7 +6,14 @@ both train and test sets, preventing data leakage.
 ## Usage
 
 ``` r
-scale_data(split_result, method = "auto", cols = NULL, verbose = TRUE)
+scale_data(
+  split_result,
+  method = "auto",
+  cols = NULL,
+  exclude_cols = NULL,
+  outlier_threshold = 0.05,
+  verbose = TRUE
+)
 ```
 
 ## Arguments
@@ -25,6 +32,20 @@ scale_data(split_result, method = "auto", cols = NULL, verbose = TRUE)
 
   Character vector. Names of numeric columns to scale. `NULL` (default)
   scales all numeric columns.
+
+- exclude_cols:
+
+  Character vector. Columns that must **not** be scaled, e.g. the
+  response variable (so that model errors stay in original units),
+  circular variables such as wind direction, or numeric codes / IDs.
+  Default `NULL`.
+  [`ts_preprocess()`](https://easterntechfusion.github.io/atspR/reference/ts_preprocess.md)
+  passes `target_col` here automatically.
+
+- outlier_threshold:
+
+  Numeric in `[0, 1)`. Used by `method = "auto"`: minimum share of
+  outliers in a column before robust scaling is chosen. Default `0.05`.
 
 - verbose:
 
@@ -74,23 +95,34 @@ An invisible list with elements:
 
   Character vector of scaled column names.
 
+- `exclude_cols`:
+
+  Columns that were explicitly left unscaled.
+
 ## Details
 
-When `method = "auto"` (default), the scaling method is chosen
-automatically based on per-column outlier detection (IQR method) and a
-normality test (Shapiro-Wilk):
+When `method = "auto"` (default), the scaling method is chosen from the
+**training** data only, using the Tukey (IQR) outlier rule:
 
-- **robust** – *any* outlier found in any column (IQR fence)
+- **robust** – at least one column has more than `outlier_threshold`
+  (default 5 percent) of its values outside the IQR fences
 
-- **zscore** – no outliers + majority of columns approximately normal
+- **zscore** – otherwise
 
-- **minmax** – no outliers + majority of columns not normal
+No normality test is used (z-scoring does not require normality) and no
+random sampling is involved, so the choice is reproducible.
+
+Columns with zero spread are handled without collapsing the test set:
+for `"robust"` a zero IQR falls back to the standard deviation, and if
+the spread is still zero (or the range / SD for the other methods) the
+column is only centred, so values that vary in the test set stay
+visible. A warning lists such columns.
 
 ## Methods
 
 - `minmax`:
 
-  Scales each feature to \\\[0, 1\]\\.
+  Scales each feature to \\\[0, 1\]\\ on the training set.
 
 - `zscore`:
 
@@ -106,27 +138,28 @@ normality test (Shapiro-Wilk):
 data(airquality)
 clean <- airquality[complete.cases(airquality), ]
 sp    <- split_data(clean, verbose = FALSE)
-sc    <- scale_data(sp)
+sc    <- scale_data(sp, exclude_cols = "Ozone")
 #> 
 #> ============================================================
-#>   STEP 7/7 : Feature Scaling  [ROBUST]
+#>   Feature Scaling  [ZSCORE]
 #> ============================================================
 #> 
-#>   Auto-selected : outlier detected in 2 column(s) [Ozone, Wind] -> robust
-#>   Columns : 6  (Ozone, Solar.R, Wind, ...)
-#>   Fitted on TRAIN only  |  Columns with outliers: 2 / 6
+#>   Auto-selected : no column has > 5% outliers (IQR rule) -> zscore
+#>   Columns : 5  (Solar.R, Wind, Temp, ...)
+#>   Not scaled : Ozone
+#>   Fitted on TRAIN only  |  Columns with outliers: 1 / 5
 #> 
 #> ------------------------------------------------------------
 #>   Outlier ratio per column  (IQR)
 #> ------------------------------------------------------------
 #>  column outlier_pct
 #>    Wind       3.41%
-#>   Ozone       1.14%
 #> 
-#>   [OK] Outliers found in [Ozone, Wind] -> robust scaling applied
+#>   [!] Outliers found in [Wind] but method = "zscore" was used
+#>       -> consider method = "robust" if they are not errors
 #> 
 sc$method
-#> [1] "robust"
+#> [1] "zscore"
 sc$method_reason
-#> [1] "outlier detected in 2 column(s) [Ozone, Wind] -> robust"
+#> [1] "no column has > 5% outliers (IQR rule) -> zscore"
 ```

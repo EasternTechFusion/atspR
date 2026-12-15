@@ -7,16 +7,15 @@
 ## Citation
 
 Source:
-[`DESCRIPTION`](https://github.com/example/Automated-Time-Series-Preprocessing-in-R/blob/master/DESCRIPTION)
+[`DESCRIPTION`](https://github.com/EasternTechFusion/atspR/blob/master/DESCRIPTION)
 
 Scientist D (2026). *atspR: Automated Time-Series Preprocessing in R*. R
-package version 1.1.0,
-<https://github.com/example/Automated-Time-Series-Preprocessing-in-R>.
+package version 1.2.0, <https://github.com/EasternTechFusion/atspR>.
 
     @Manual{,
       title = {atspR: Automated Time-Series Preprocessing in R},
       author = {Data Scientist},
       year = {2026},
-      note = {R package version 1.1.0},
-      url = {https://github.com/example/Automated-Time-Series-Preprocessing-in-R},
+      note = {R package version 1.2.0},
+      url = {https://github.com/EasternTechFusion/atspR},
     }
